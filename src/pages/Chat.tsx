@@ -1213,6 +1213,11 @@ const Tab3: React.FC = () => {
   // segment switched: restore THIS segment's scroll (see applyRestore). Applied after
   // an 80ms tick so the new messages have rendered before we set the scroll position.
   useEffect(() => {
+    // reset the date-panel baseline for the segment we enter: without this the head of
+    // the segment is compared against the last date the PREVIOUS segment left behind,
+    // which hides or invents the top date row. From "today" it reliably shows the day
+    // of the oldest visible message (esp. the yesterday/today boundary at night).
+    lastMsgTime.current = Date.now();
     // a lingering divider from the segment we just left must not bleed into this one:
     // reset the hold state so the >0 -> 0 edge is detected fresh per segment.
     pauseDividerHide();
@@ -1832,8 +1837,13 @@ const Tab3: React.FC = () => {
   // one during the linger window (see the divider-linger effect). It stays visible
   // (solid) while held and only fades when dividerFading is on (the countdown running).
   const effectiveBelow = newBelow > 0 ? newBelow : heldBelow;
-  const dividerIdx = (effectiveBelow > 0 && searchQuery.trim() === "")
-    ? Math.max(0, visibleMsgs.length - effectiveBelow) : -1;
+  // the boundary only exists when the unseen tail lies INSIDE the visible list. A count
+  // >= the list length would clamp to index 0 and park "new messages" on the very top,
+  // displacing the first message / the date row - which happens when the per-channel
+  // unread count is wider than the narrowed view (e.g. a DM To-filter). No meaningful
+  // boundary there -> no divider (being at the bottom catches you up anyway).
+  const dividerIdx = (effectiveBelow > 0 && effectiveBelow < visibleMsgs.length && searchQuery.trim() === "")
+    ? visibleMsgs.length - effectiveBelow : -1;
   // the message the long-press action sheet is currently about (for context labels)
   const asMsg = msgArr_s.find(m => m.msgNr === msgNrAS);
   const asSender = asMsg?.fromCall || "";
@@ -2023,13 +2033,13 @@ const Tab3: React.FC = () => {
 
           {visibleMsgs.map((msg, i) => (
             <>
-              {i === dividerIdx &&
-                <div id="new-divider-anchor" className={dividerFading ? "new-divider new-divider-fade" : "new-divider"}><span>new messages</span></div>}
-
               {checkMidnight(msg) &&
                 <div className="date-panel">
                   <IonText id="msg-time">{getLocalDate(msg)}</IonText>
                 </div>}
+
+              {i === dividerIdx &&
+                <div id="new-divider-anchor" className={dividerFading ? "new-divider new-divider-fade" : "new-divider"}><span>new messages</span></div>}
 
               {msg.msgNr !== 0 ? <>
 
