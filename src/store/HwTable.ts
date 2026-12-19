@@ -37,6 +37,10 @@
 #define HELTEC_E213 58
 #define ESP32_LORAPRS_E22 59
 #define ESP32_LORAPRS_RA01 60
+#define T_WATCH_S3 61
+#define FAKETEC_V4_HW 62
+#define EBYTE_EORA_S3_HW 63
+#define KFR_LR2012_V1_HW 64
  */
 
 
@@ -75,5 +79,19 @@ export const hwtable: {[key: number]: string} = {
     57:"Heltec W-Paper",
     58:"HELTEC E213",
     59:"LORAPRS E22",
-    60:"LORAPRS RA01"
-} 
+    60:"LORAPRS RA01",
+    61:"T-WATCH S3",
+    62:"FakeTec V4",
+    63:"EBYTE EoRa-S3",
+    64:"KFR-LR2012 V1"
+}
+
+// look up a hardware name by id, falling back to a labelled placeholder for
+// unknown/unmapped ids (e.g. the gaps between 13..38) instead of `undefined`
+export const hwName = (id: number): string => {
+    return hwtable[id] ?? `Unknown (${id})`;
+}
+
+// nRF52 boards: no WiFi, no OTA update mode (T-ECHO, RAK4631, HELTEC T114, FakeTec V4)
+export const NRF52_HWIDS = [7, 9, 54, 62];
+export const isNrf52 = (hwid: number): boolean => NRF52_HWIDS.includes(hwid);

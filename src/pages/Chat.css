@@ -55,19 +55,6 @@ ion-textarea.customTextAreaInput{
     font-size: 1.1em;
     --padding-end: 7px;
 }
-.other-message {
-    float: left;
-    padding: 5px;
-    margin-bottom: 8px;
-    width: fit-content;
-    max-width: 90%;
-    background-color: #404544;
-    border: solid 1px #393939;
-    border-radius: 6px;
-    color: #fff;
-    text-align: start;
-}
-
 .own-message {
     float: right;
     padding: 5px;
@@ -75,24 +62,39 @@ ion-textarea.customTextAreaInput{
     margin-bottom: 8px;
     max-width: 90%;
     width: fit-content;
-    background-color: #0b443e;
-    border: solid 1px #0d4f48;
+    background-color: var(--bubble-sent-bg);
+    border: solid 1px var(--bubble-sent-border);
     border-radius: 6px;
-    color: #fff;
+    color: var(--bubble-sent-text);
     text-align: start;
 }
 
-.dm-message {
+.received-message {
     float: left;
     padding: 5px;
     margin-bottom: 8px;
     max-width: 90%;
     width: fit-content;
-    background-color: #0b3944;
-    border: solid 1px #0d434f;
+    background-color: var(--bubble-received-bg);
+    border: solid 1px var(--bubble-received-border);
     border-radius: 6px;
-    color: #fff;
+    color: var(--bubble-received-text);
     text-align: start;
+}
+
+/* iOS: flat, high-radius "pill" bubbles per iOS Messages convention, no elevation.
+   Extra padding compensates for the larger radius so text doesn't crowd the rounded corners. */
+.ios .own-message,
+.ios .received-message {
+    padding: 7px 8px;
+    border-radius: 16px;
+}
+
+/* Android: Material-style bubbles - tighter radius, subtle elevation shadow */
+.md .own-message,
+.md .received-message {
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
 #msg-spacer {
@@ -104,35 +106,73 @@ ion-textarea.customTextAreaInput{
     height: 5%;
 }
 
-#msg-time {
-    font-size: 0.7em;
-    color: rgb(230, 230, 230);
+/* time and via flow as inline text, so a long via string starts behind the time and only its rest wraps */
+.msg-meta-line {
+    display: block;
+    overflow-wrap: anywhere;
 }
 
-#msg-via {
-    font-size: 0.8em;
-    color: rgb(230, 230, 230);
-}
-#msg-dm {
-    font-size: 0.8em;
-    color: rgb(152, 228, 255);
+.msg-meta-line ion-text {
+    display: inline;
 }
 
-#from-call {
-    font-size: 0.9em;
-    color: #9fd6fd;
+.msg-time {
+    font-size: 0.72em;
+    color: var(--bubble-meta-color);
 }
 
-#msg-text {
-    font-size: 1.1em;
+.msg-via {
+    font-size: 0.72em;
+    color: var(--bubble-meta-color);
+    opacity: var(--bubble-via-opacity);
+}
+
+.msg-sender {
+    font-size: 0.95em;
+    font-weight: 700;
+    color: var(--bubble-sender-color);
+    letter-spacing: 0.01em;
+}
+
+.msg_text {
+    font-size: 1.05em;
+    line-height: 1.35;
+    color: inherit;
     padding-bottom: 3px;
+    word-break: break-word;
 }
 
-#chkIcon {
-    height: 1em;
-    float: right;
-    color: #1fe5d1;
+.ios .msg_text {
+    padding-bottom: 1.5px;
+}
 
+.chkIcon {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-top: 6px;
+}
+
+.ios .chkIcon {
+    margin-top: 3px;
+}
+
+.ack-icon {
+    height: 1em;
+    color: var(--bubble-ack-color);
+    flex-shrink: 0;
+}
+
+/* own DM without ACK after the retry timeout */
+.ack-icon.ack-icon-unconfirmed {
+    color: var(--ion-color-warning);
+}
+
+.msg-ack-call {
+    font-size: 0.75em;
+    color: var(--bubble-meta-color);
+    line-height: 1;
 }
 
 .sendTextContent {
@@ -150,16 +190,32 @@ ion-textarea.customTextAreaInput{
 
 .date-panel{
     width: auto;
-    height: 5%;
     display: flex;
     justify-content: center;
     align-items: center;
-    background-color: #0b3944;
-    color: #fff;
+    background-color: var(--date-divider-bg);
+    color: var(--date-divider-text);
     font-size: 1.1em;
     border-radius: 6px;
+    padding: 4px 12px;
     margin-top: 3px;
     margin-bottom: 10px;
+}
+.new-msg-divider{
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--chat-divider-color);
+    font-size: 0.9em;
+    font-weight: 600;
+    margin: 10px 0;
+}
+.new-msg-divider::before,
+.new-msg-divider::after{
+    content: "";
+    flex: 1;
+    border-bottom: 1px solid var(--chat-divider-color);
+    margin: 0 8px;
 }
 #spacer_settings_top{
     height: 45px;
@@ -174,4 +230,97 @@ ion-textarea.customTextAreaInput{
 }
 .textarea_field{
     margin-top: 5px;
+}
+
+.byte-counter {
+    min-height: 1.3em;
+    padding-right: 16px;
+    text-align: right;
+    font-size: 0.75em;
+    line-height: 1.3;
+    color: var(--ion-color-medium);
+}
+.byte-counter-over {
+    color: var(--ion-color-danger);
+    font-weight: bold;
+}
+
+.chat-list-item {
+    --min-height: 60px;
+    --padding-top: 6px;
+    --padding-bottom: 6px;
+}
+
+.chat-list-item ion-label h3 {
+    font-size: 1.25em !important;
+    font-weight: 600;
+    margin: 0;
+}
+
+/* Android (md mode) treats items with a second label line (our chat preview) as "multi-line" and
+   pushes the end-slot ion-note up with extra padding/margin and top alignment; force it back to a
+   centered, iOS-like badge without touching iOS, where this doesn't happen. */
+.md .chat-list-item ion-note.unseen-count-badge {
+    align-self: center;
+    margin: 0;
+    padding: 0;
+    font-size: 0.85rem;
+}
+
+.chat-list-preview {
+    margin: 2px 0 0 0;
+    font-size: 0.85em;
+    color: var(--ion-color-medium);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.scroll-down-fab {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 150ms ease;
+}
+
+.scroll-down-fab.visible {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.filter-subgroup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+/* favourite callsigns: star next to To Callsign and the rows of the favourites window */
+.fav-star {
+    font-size: 30px;
+}
+
+.fav-item {
+    --min-height: 64px;
+}
+
+.fav-item ion-label {
+    font-size: 1.25em;
+}
+
+.fav-item-star {
+    font-size: 26px;
+}
+
+.fav-item-del {
+    font-size: 26px;
+}
+
+/* manual input of a favourite callsign */
+.fav-add {
+    --min-height: 64px;
+}
+
+.fav-add ion-input {
+    font-size: 1.25em;
 }

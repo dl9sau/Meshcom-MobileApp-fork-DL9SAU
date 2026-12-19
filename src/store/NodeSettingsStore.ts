@@ -20,12 +20,12 @@ import {NodeSettings} from "../utils/AppInterfaces";
     MCR: number,
     MBW: number,
     GWNPOS: boolean,
-    MHONLY: boolean,
     NOALL: boolean,
     BOOST: boolean
  */
 
-const defaultNodeSettings:NodeSettings = {
+// NOPMOTHER, BLED and CHGLED are left out on purpose: they stay missing until the node sends them
+export const defaultNodeSettings:NodeSettings = {
     TYP: "SN",
     GW: false,
     WS: false,
@@ -41,7 +41,6 @@ const defaultNodeSettings:NodeSettings = {
     MCR: 0,
     MBW: 0,
     GWNPOS: false,
-    MHONLY: false,
     NOALL: false,
     GWS: ""
 }

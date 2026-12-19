@@ -1,13 +1,10 @@
-import { BleClient, numbersToDataView } from "@capacitor-community/bluetooth-le";
+import { numbersToDataView } from "@capacitor-community/bluetooth-le";
 import {useMSG} from './MessageHandler';
 import { useEffect, useRef, useState } from "react";
 import ConfigObject from "../utils/ConfigObject";
 import LogS from '../utils/LogService';
-
-
-const RAK_BLE_UART_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
-//const RAK_BLE_UART_RXCHAR = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-const RAK_BLE_UART_TXCHAR = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+import { buildTxtFrame } from '../utils/BleTextFrame';
+import TransportStore from '../transport/TransportStore';
 
 
 export function useBLE() {
@@ -48,7 +45,8 @@ export function useBLE() {
 
     // send string message to phone 
     const sendSTRtoNode = (str:string, devID:string) => {
-        BleClient.write(devID, RAK_BLE_UART_SERVICE, RAK_BLE_UART_TXCHAR, numbersToDataView(convSTRtoARR(str))).catch((error) => {
+        // the active node link (BLE to devID unless a LAN link is up)
+        TransportStore.send(numbersToDataView(convSTRtoARR(str)), devID).catch((error) => {
             LogS.log(1,"BLEHANDLER: Error sending STR to Node: " + error);
         });
     }
@@ -63,7 +61,8 @@ export function useBLE() {
     }*/
     const sendDV = async (buff: DataView, devID: string): Promise<void> => {
         try {
-            await BleClient.write(devID, RAK_BLE_UART_SERVICE, RAK_BLE_UART_TXCHAR, buff);
+            // the active node link (BLE to devID unless a LAN link is up)
+            await TransportStore.send(buff, devID);
         } catch (error) {
             LogS.log(1, "BLEHANDLER: Error sending DV to Node: " + error);
             throw error; // Fehler wird weitergegeben
@@ -78,22 +77,14 @@ export function useBLE() {
 
         if (cmd !== "") {
 
-            let txt_enc = new TextEncoder(); // always utf-8
-            const enc_txt_msg = txt_enc.encode(cmd);
-            //console.log("UTF-8 CMD Msg: " + enc_txt_msg);
-
-            const txt_len = enc_txt_msg.length;
-            const txt_buffer = new ArrayBuffer(txt_len + 2);
-
-            let view1 = new DataView(txt_buffer);
-            view1.setUint8(0, txt_len + 2);
-            view1.setUint8(1, 0xA0);
-
-            for (let i = 0; i < txt_len; i++)
-                view1.setUint8(i + 2, enc_txt_msg[i]);
+            const frame = buildTxtFrame(cmd);
+            if (frame === null) {
+                LogS.log(1, "BLEHANDLER: Command too long, not sent: " + cmd);
+                return;
+            }
 
             console.log("BLEHANDLER: DEVID: " + ble_devID);
-            sendDV(view1, ble_devID);
+            sendDV(frame, ble_devID);
 
             console.log("Message to Node: " + cmd);
 

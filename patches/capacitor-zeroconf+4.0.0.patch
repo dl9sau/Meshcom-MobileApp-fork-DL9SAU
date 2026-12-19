@@ -1,0 +1,297 @@
+diff --git a/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConf.java b/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConf.java
+index 00ada2a..ab12f02 100644
+--- a/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConf.java
++++ b/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConf.java
+@@ -4,6 +4,12 @@ import static android.content.Context.WIFI_SERVICE;
+ 
+ import android.annotation.SuppressLint;
+ import android.app.Activity;
++import android.content.Context;
++import android.net.ConnectivityManager;
++import android.net.LinkAddress;
++import android.net.LinkProperties;
++import android.net.Network;
++import android.net.NetworkCapabilities;
+ import android.net.wifi.WifiManager;
+ import android.os.Build;
+ import android.provider.Settings;
+@@ -25,10 +31,15 @@ import java.util.List;
+ import java.util.Map;
+ import java.util.Objects;
+ import java.util.concurrent.CopyOnWriteArrayList;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.ScheduledFuture;
++import java.util.concurrent.TimeUnit;
+ import javax.jmdns.JmDNS;
+ import javax.jmdns.ServiceEvent;
+ import javax.jmdns.ServiceInfo;
+ import javax.jmdns.ServiceListener;
++import javax.jmdns.impl.JmDNSImpl;
+ 
+ public class ZeroConf {
+ 
+@@ -41,8 +52,12 @@ public class ZeroConf {
+     private String hostname;
+     private RegistrationManager registrationManager;
+     private BrowserManager browserManager;
++    // MeshCom patch: the addresses are read when a watch starts, not once at plugin load
++    private Context appContext;
++    private List<InetAddress> watchAddresses = new ArrayList<>();
+ 
+     public void initialize(Activity activity) {
++        appContext = activity.getApplicationContext();
+         WifiManager wifi = (WifiManager) activity.getApplicationContext().getSystemService(WIFI_SERVICE);
+         lock = wifi.createMulticastLock("ZeroConfPluginLock");
+         lock.setReferenceCounted(false);
+@@ -133,17 +148,65 @@ public class ZeroConf {
+         Log.d(TAG, "Watch " + type + domain);
+ 
+         if (browserManager == null) {
+-            List<InetAddress> selectedAddresses = addresses;
+-            if ("ipv6".equalsIgnoreCase(addressFamily)) {
+-                selectedAddresses = ipv6Addresses;
+-            } else if ("ipv4".equalsIgnoreCase(addressFamily)) {
+-                selectedAddresses = ipv4Addresses;
++            // MeshCom patch: browse on the current WiFi/Ethernet IPv4 address(es) only. One JmDNS instance per
++            // address of every interface (IPv6, mobile data, VPN) made close() take seconds, and addresses read at
++            // plugin load are stale after a network change.
++            List<InetAddress> selectedAddresses = lanIpv4Addresses();
++            if (selectedAddresses.isEmpty()) {
++                throw new IOException("no WiFi or Ethernet IPv4 address on the phone");
+             }
++            watchAddresses = selectedAddresses;
+             browserManager = new BrowserManager(selectedAddresses, hostname);
+             browserManager.watch(type, domain, callback);
+         }
+     }
+ 
++    public List<InetAddress> getWatchAddresses() {
++        return watchAddresses;
++    }
++
++    // MeshCom patch: IPv4 addresses of the WiFi and Ethernet networks; else of a hotspot/WiFi/Ethernet interface
++    private List<InetAddress> lanIpv4Addresses() {
++        List<InetAddress> result = new ArrayList<>();
++        try {
++            ConnectivityManager cm = (ConnectivityManager) appContext.getSystemService(Context.CONNECTIVITY_SERVICE);
++            if (cm != null) {
++                for (Network network : cm.getAllNetworks()) {
++                    NetworkCapabilities caps = cm.getNetworkCapabilities(network);
++                    if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
++                    if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue;
++                    LinkProperties lp = cm.getLinkProperties(network);
++                    if (lp == null) continue;
++                    for (LinkAddress la : lp.getLinkAddresses()) {
++                        InetAddress a = la.getAddress();
++                        if (usableIpv4(a) && !result.contains(a)) result.add(a);
++                    }
++                }
++            }
++        } catch (Exception e) {
++            Log.e(TAG, "ConnectivityManager: " + e.getMessage(), e);
++        }
++        if (!result.isEmpty()) return result;
++        // the phone's own hotspot is no Network in ConnectivityManager
++        try {
++            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
++                String n = ni.getName() == null ? "" : ni.getName();
++                if (!ni.isUp() || ni.isLoopback() || !ni.supportsMulticast()) continue;
++                if (!(n.startsWith("wlan") || n.startsWith("swlan") || n.startsWith("ap") || n.startsWith("eth"))) continue;
++                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
++                    if (usableIpv4(a) && !result.contains(a)) result.add(a);
++                }
++            }
++        } catch (Exception e) {
++            Log.e(TAG, "NetworkInterface: " + e.getMessage(), e);
++        }
++        return result;
++    }
++
++    private static boolean usableIpv4(InetAddress a) {
++        return a instanceof Inet4Address && !a.isLoopbackAddress() && !a.isLinkLocalAddress() && !a.isAnyLocalAddress();
++    }
++
+     public void unwatchService(String type, String domain) {
+         Log.d(TAG, "Unwatch " + type + domain);
+         if (browserManager != null) {
+@@ -221,15 +284,33 @@ public class ZeroConf {
+ 
+         private final Map<String, ZeroConfServiceWatchCallback> calls = new HashMap<>();
+ 
++        // MeshCom patch: JmDNS asks for a service type only 3 times when the listener is added (within about
++        // 1 s) and then only listens. A node whose answer is lost then (WiFi multicast, a sleeping ESP32) is
++        // never found during the search. Ask again every REQUERY_S seconds while the type is watched.
++        private static final int REQUERY_S = 4;
++        private final ScheduledExecutorService requery = Executors.newSingleThreadScheduledExecutor();
++        private final Map<String, ScheduledFuture<?>> requeries = new HashMap<>();
++
+         public BrowserManager(List<InetAddress> addresses, String hostname) throws IOException {
+             lock.acquire();
+ 
+-            if (addresses == null || addresses.size() == 0) {
+-                browsers.add(JmDNS.create(null, hostname));
+-            } else {
+-                for (InetAddress address : addresses) {
+-                    browsers.add(JmDNS.create(address, hostname));
++            try {
++                if (addresses == null || addresses.size() == 0) {
++                    browsers.add(JmDNS.create(null, hostname));
++                } else {
++                    for (InetAddress address : addresses) {
++                        browsers.add(JmDNS.create(address, hostname));
++                    }
+                 }
++            } catch (IOException | RuntimeException e) {
++                // MeshCom patch: do not keep the multicast lock and half-made browsers when a create fails
++                for (JmDNS browser : browsers) {
++                    try {
++                        browser.close();
++                    } catch (IOException ignored) {}
++                }
++                lock.release();
++                throw e;
+             }
+         }
+ 
+@@ -239,10 +320,33 @@ public class ZeroConf {
+             for (JmDNS browser : browsers) {
+                 browser.addServiceListener(type + domain, this);
+             }
++
++            final String fullType = type + domain;
++            ScheduledFuture<?> old = requeries.remove(fullType);
++            if (old != null) old.cancel(false);
++            requeries.put(
++                fullType,
++                requery.scheduleWithFixedDelay(
++                    () -> {
++                        for (JmDNS browser : browsers) {
++                            try {
++                                if (browser instanceof JmDNSImpl) ((JmDNSImpl) browser).startServiceResolver(fullType);
++                            } catch (RuntimeException e) {
++                                Log.w(TAG, "requery " + fullType + ": " + e.getMessage());
++                            }
++                        }
++                    },
++                    REQUERY_S,
++                    REQUERY_S,
++                    TimeUnit.SECONDS
++                )
++            );
+         }
+ 
+         private void unwatch(String type, String domain) {
+             calls.remove(type + domain);
++            ScheduledFuture<?> rq = requeries.remove(type + domain);
++            if (rq != null) rq.cancel(false);
+ 
+             for (JmDNS browser : browsers) {
+                 browser.removeServiceListener(type + domain, this);
+@@ -253,6 +357,8 @@ public class ZeroConf {
+             lock.release();
+ 
+             calls.clear();
++            requery.shutdownNow();
++            requeries.clear();
+ 
+             for (JmDNS browser : browsers) {
+                 browser.close();
+@@ -278,6 +384,26 @@ public class ZeroConf {
+             Log.d(TAG, "Added");
+ 
+             sendCallback(ZeroConfServiceWatchCallback.ADDED, ev.getInfo());
++
++            // MeshCom patch: JmDNS resolves an added service only from the extra records that came with the
++            // answer. Ask for SRV/TXT/A explicitly; the answer arrives as serviceResolved. The 1 ms timeout only
++            // starts the query: requestServiceInfo would otherwise block for up to 6 s.
++            final JmDNS dns = ev.getDNS();
++            final String type = ev.getType();
++            final String name = ev.getName();
++            if (dns != null && name != null && !requery.isShutdown()) {
++                try {
++                    requery.execute(() -> {
++                        try {
++                            dns.requestServiceInfo(type, name, 1);
++                        } catch (RuntimeException e) {
++                            Log.w(TAG, "resolve " + name + ": " + e.getMessage());
++                        }
++                    });
++                } catch (RuntimeException ignored) {
++                    // executor shut down by close() meanwhile
++                }
++            }
+         }
+ 
+         public void sendCallback(String action, ServiceInfo service) {
+diff --git a/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConfPlugin.java b/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConfPlugin.java
+index 5fe5cdb..46cc243 100644
+--- a/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConfPlugin.java
++++ b/node_modules/capacitor-zeroconf/android/src/main/java/io/trik/capacitor/zeroconf/ZeroConfPlugin.java
+@@ -11,6 +11,8 @@ import com.getcapacitor.annotation.Permission;
+ import java.io.IOException;
+ import java.net.InetAddress;
+ import java.util.Enumeration;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
+ import javax.jmdns.ServiceInfo;
+ 
+ @CapacitorPlugin(
+@@ -29,6 +31,9 @@ public class ZeroConfPlugin extends Plugin {
+     private static final String TAG = "ZeroConf";
+ 
+     private final ZeroConf implementation = new ZeroConf();
++    // MeshCom patch: JmDNS create/close do network work and take up to seconds; they ran on the main thread and
++    // froze the app. One worker thread keeps watch, unwatch and close in order.
++    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+ 
+     @Override
+     public void load() {
+@@ -102,8 +107,8 @@ public class ZeroConfPlugin extends Plugin {
+         final String domain = call.getString("domain");
+         final String addressFamily = call.getString("addressFamily");
+ 
+-        getBridge()
+-            .executeOnMainThread(() -> {
++        worker
++            .execute(() -> {
+                 try {
+                     implementation.watchService(
+                         type,
+@@ -118,6 +123,14 @@ public class ZeroConfPlugin extends Plugin {
+                             call.resolve(status);
+                         }
+                     );
++                    // MeshCom patch: tell the app which addresses the search runs on
++                    JSArray used = new JSArray();
++                    for (InetAddress a : implementation.getWatchAddresses()) used.put(a.getHostAddress());
++                    JSObject started = new JSObject();
++                    started.put("action", "started");
++                    started.put("addresses", used);
++                    call.setKeepAlive(true);
++                    call.resolve(started);
+                 } catch (IOException | RuntimeException e) {
+                     call.reject("Error: " + e.getMessage());
+                 }
+@@ -132,8 +145,8 @@ public class ZeroConfPlugin extends Plugin {
+         final String type = call.getString("type");
+         final String domain = call.getString("domain");
+ 
+-        getBridge()
+-            .executeOnMainThread(() -> {
++        worker
++            .execute(() -> {
+                 implementation.unwatchService(type, domain);
+                 call.resolve();
+             });
+@@ -141,8 +154,8 @@ public class ZeroConfPlugin extends Plugin {
+ 
+     @PluginMethod
+     public void close(PluginCall call) {
+-        getBridge()
+-            .executeOnMainThread(() -> {
++        worker
++            .execute(() -> {
+                 try {
+                     implementation.close();
+                     call.resolve();

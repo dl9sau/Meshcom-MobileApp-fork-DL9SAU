@@ -7,20 +7,31 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https'
   },
+  android: {
+    // AppLink: the app page is https://localhost, the node is ws://<LAN IP>:8002 (no TLS on the node)
+    allowMixedContent: true
+  },
   plugins: {
+      LocalNotifications: {
+        smallIcon: 'res://drawable/meshcom_logo_32x32_transp_gray',
+        iconColor: '#3578e5',
+        sound: 'default',
+        presentationOptions: ['badge', 'sound', 'banner', 'list'],
+      },
       Keyboard: {
         resize: 'ionic',
         resizeOnFullScreen: false,
       },
       CapacitorSQLite: {
         iosDatabaseLocation: 'Library/CapacitorDatabase',
-        iosIsEncryption: false,
+        // SQLCipher on: only the secrets database (LAN passwords, BLE PINs) is encrypted, meshcom stays plain
+        iosIsEncryption: true,
         iosKeychainPrefix: 'ionic7-react-sqlite-app',
         iosBiometric: {
             biometricAuth: false,
             biometricTitle : "Biometric login for capacitor sqlite"
         },
-        androidIsEncryption: false,
+        androidIsEncryption: true,
         androidBiometric: {
             biometricAuth : false,
             biometricTitle : "Biometric login for capacitor sqlite",

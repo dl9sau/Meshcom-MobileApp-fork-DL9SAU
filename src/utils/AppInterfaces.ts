@@ -10,6 +10,7 @@ export interface MsgType {
     msgTXT:string,
     via:string,
     ack:number,
+    ackCall:string,
     isDM:number,
     isGrpMsg:number,
     grpNum:number,
@@ -30,12 +31,20 @@ export interface PosType {
     humidity:number,
     qnh:number,
     comment: string,
+    // node name, split from the APRS comment tail by the last `#` (§1.8 of
+    // the wire-format doc); persisted in the Positions `name` column.
+    name?: string,
     temp_2:number,
     co2:number,
     alt_press:number,
     gas_res:number,
     neighbour_count:number,
-    groups:string
+    groups:string,
+    symbol_table: string,
+    symbol: string,
+    din?: string,
+    vbus?: number,
+    vcurrent?: number
 }
 
 // config interface
@@ -84,13 +93,17 @@ export interface MheardType {
     mh_distance:number,
     mh_pl: number,
     mh_mesh: number,
-    mh_ncnt:number
+    mh_ncnt:number,
+    mh_hm:number,       // SNR in dB with which the station heard us, MH_NA if the node did not send it
+    mh_gw:number,       // 1 = station is a gateway
+    mh_role:string,     // 'S' super node, 'N' needed, 'R' redundant, "" = unknown
+    mh_ex:number,
+    mh_nb:number
 }
 
-// Reconnect flag for Background
-export interface ReconType {
-    recon_active:boolean
-}
+// "not available" marker for numeric Mheard values the node did not send (RSSI, SNR, HM).
+// 0 is a valid dBm / dB value, so it can not be the default.
+export const MH_NA = -999;
 
 // gpsdata interface
 // DG{"TYP":"G","LAT":48.23804855,"LON":16.31670952,"ALT":244,"SAT":0,"SFIX":false,"HDOP":0,"RATE":1200,"NEXT":1195,"DIST":0,"DIRn":0,"DIRo":0,"DATE":"2024-01-27 12:10:22"}
@@ -191,6 +204,30 @@ export interface InfoData {
     BPIN: number
 }
 
+// Node Info S1 interface (second info json)
+/**
+ * idoc1["TYP"] = "IS1";
+            idoc1["BDATE"] = bdate;     // build date "YYYYMMDD-HHMMSS"
+ */
+export interface InfoDataS1 {
+    TYP: string,
+    BDATE: string
+}
+
+// Node Info S2 interface (third info json, battery charge state)
+/**
+ * idoc2["TYP"] = "IS2";
+ * idoc2["CHG"] = "no battery" | "charging" | "full" | "discharging";
+ * idoc2["CHGMA"] = signed mA, + into the battery, - out of it
+ * Only sent by boards with a PMU that knows the state (T-Beam variants). CHGMA is missing where the PMU
+ * has no current measurement (T-Beam Supreme, AXP2101) or the read failed.
+ */
+export interface InfoDataS2 {
+    TYP: string,
+    CHG: string,
+    CHGMA?: number
+}
+
 
 // sensor settings interface
 /**
@@ -258,7 +295,12 @@ export interface SensorSettingsS1 {
     SHT: boolean,
     SHTF: boolean,
     "226": boolean,
-    "226F": boolean
+    "226F": boolean,
+    // UV sensor (LTR390) and anemometer, only ESP32 nodes send these keys (also without a sensor attached)
+    UV?: boolean,    // --uv on/off
+    UVF?: boolean,   // UV sensor found
+    WIND?: boolean,  // --wind on/off
+    WINDP?: number   // GPIO of the anemometer (--windpin), 0 = none
 }
 
 // wifi settings interface
@@ -279,7 +321,10 @@ export interface WifiSettings {
     GW: string,
     AP: boolean,
     DNS: string,
-    SUB: string
+    SUB: string,
+    // AppLink (fw 4.40a+, boards with AppLink): AppLink on, node password set. Missing on older firmware
+    AL?: number,
+    ALPW?: number
 }
 
 // wifi settings 2nd interface
@@ -323,9 +368,9 @@ export interface WifiSettings2 {
     nsetdoc["MCR"] = meshcom_settings.node_cr;
     nsetdoc["MBW"] = meshcom_settings.node_bw;
     nsetdoc["GWNPOS"] = bGATEWAY_NOPOS;
-    nsetdoc["MHONLY"] = bMHONLY;
     nsetdoc["NOALL"] = bNoMSGtoALL;
     nsetdoc["GWS"] = meshcom_settings.node_gwsrv;
+ * nsetdoc["NOPMOTHER"], ["BLED"], ["CHGLED"] (newer firmware). BLED / CHGLED are left out if that LED is not fitted.
  */
 export interface NodeSettings {
     TYP: string,
@@ -343,9 +388,56 @@ export interface NodeSettings {
     MCR: number,
     MBW: number,
     GWNPOS: boolean,
-    MHONLY: boolean,
     NOALL: boolean,
-    GWS: string
+    GWS: string,
+    NOPMOTHER?: boolean, // no foreign direct messages to the EXTUDP peer, missing = firmware without this setting
+    BLED?: boolean,      // board LED on, missing = no board LED
+    CHGLED?: boolean     // true = charge LED follows charging, false = dark, missing = no charge LED
+}
+
+// Node Settings additional interface
+/**
+ * nsetdoc1["TYP"] = "SN1";
+    nsetdoc1["VIA"] = bVIA;
+    nsetdoc1["VIACALL"] = meshcom_settings.node_via;
+    nsetdoc1["WSPWD"] = meshcom_settings.node_webpwd;
+    nsetdoc1["ASYM"] = bGPSAutosymbol;
+ * nsetdoc1["TZ"] = meshcom_settings.node_tz;
+ * nsetdoc1["MHOP"], ["MTU"], ["VOLT"], ["NCON"], ["KISS"] (newer firmware), ["BLEDS"], ["BEEP"] (also in SN2)
+ * WSPWD and ASYM moved from SN to SN1, missing with older firmware. TZ only with newer firmware (--settz)
+ */
+export interface NodeSettingsS1 {
+    TYP: string,
+    VIA: boolean,
+    VIACALL: string,
+    WSPWD?: string,
+    ASYM?: boolean,
+    TZ?: string,    // POSIX time zone rule, "" = no rule (fixed UTC offset), missing = firmware without time zone support
+    MHOP?: number,  // text hop limit (--maxhop)
+    MTU?: number,   // network MTU (--mtu)
+    VOLT?: boolean, // true = display shows the battery voltage, false = percent
+    NCON?: boolean, // net console on, missing = not in the firmware build
+    KISS?: number,  // KISS/TCP bit mask: 1 on, 2 TX, 4 RxMeta, 8 Auth, missing = not in the firmware build
+    MWAKE?: boolean, // a message wakes a display that is switched off (--msgwake), missing = older firmware
+    LEDNF?: string, // LEDs not fitted, e.g. "CHGLED". Not used, SN leaves out BLED / CHGLED for them anyway
+    BLEDS?: boolean, // board LED mode while BLED is on: true = steady, false = flash, missing = unknown / no board LED
+    BEEP?: boolean  // beeper on (--beep on/off), missing = board without beeper
+}
+
+// Third node settings json (fw 4.41a). Repeats keys of SN and SN1 that may be dropped there when SN / SN1
+// run into the BLE size limit, and carries BEEP for all boards with a beeper. Sent right after SN1.
+// {"TYP":"SN2","GWS":"","BLED":true,"CHGLED":true,"BLEDS":false,"NCON":false,"KISS":0,"BEEP":false}
+// Every key is optional: a key is missing if the board or build does not have the feature.
+export interface NodeSettingsS2 {
+    TYP: string,
+    GWS?: string,
+    BLED?: boolean,
+    CHGLED?: boolean,
+    BLEDS?: boolean,
+    LEDNF?: string,
+    NCON?: boolean,
+    KISS?: number,
+    BEEP?: boolean
 }
 
 // APRS Settings interface 
@@ -365,21 +457,31 @@ export interface AprsSettings {
 }
 
 // Mheard interface
-// {"TYP":"MH","CALL":"OE1MOJ-1","DATE":"2026-04-28","TIME":"19:47:06","PLT":58,"HW":3,"MOD":136,"RSSI":-91,"SNR":-1,"DIST":1.8,"PL":3,"MESH":1,"NCNT":7}
+// {"TYP":"MH","CALL":"OE1MOJ-1","DATE":"2026-04-28","TIME":"19:47:06","PLT":58,"HW":3,"MOD":136,"RSSI":-91,"SNR":-1,"DIST":1.8,"PL":3,"MESH":1,"NCNT":7,
+//  "AGE":2,"HM":-3,"ROLE":"N","EX":1,"NB":4,"GW":0,"VIA":0}
+// Newer firmware omits what it does not know: PLT, MOD, RSSI, PL, MESH (direct station without detail slot),
+// SNR and HM (unknown), ROLE (not direct). Older firmware sends none of the last 7 fields.
 export interface Mheard {
     TYP: string,
     CALL: string,
     DATE: string,
     TIME: string,
-    PLT: number,
+    PLT?: number,
     HW: number,
-    MOD: number,
-    RSSI: number,
-    SNR: number,
-    DIST: number,
-    PL: number,
-    MESH: number,
-    NCNT: number
+    MOD?: number,
+    RSSI?: number,
+    SNR?: number,
+    DIST?: number,
+    PL?: number,
+    MESH?: number,
+    NCNT?: number,
+    AGE?: number,
+    HM?: number,
+    ROLE?: string,
+    EX?: number,
+    NB?: number,
+    GW?: number,
+    VIA?: number
 }
 
 // Config sent from Node Finish message
@@ -397,4 +499,11 @@ export interface ChatFilterSettingsType {
     chat_filter_grp_num2: number,
     chat_filter_grp_num3: number,
     chat_filter_call_sign: string
+}
+// a node the app reached over the LAN (AppLink), stored in the LanNodes table
+export interface LanNode {
+    host: string,       // address (IP)
+    call: string,       // callsign from the login challenge, "" if not known
+    password: string,   // node password (--passwd)
+    lastSeen: number    // last successful login, ms epoch
 }
