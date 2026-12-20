@@ -97,8 +97,19 @@ export interface MheardType {
     mh_distance:number,
     mh_pl: number,
     mh_mesh: number,
-    mh_ncnt:number
+    mh_ncnt:number,
+    mh_hm?:number,      // SNR in dB with which the station heard us, MH_NA if not sent
+    mh_gw?:number,      // 1 = station is a gateway
+    mh_role?:string,    // 'S' super node, 'N' needed, 'R' redundant, "" = unknown
+    mh_ex?:number,
+    mh_nb?:number,
+    mh_age?:number,
+    mh_via?:number
 }
+
+// "not available" marker for numeric Mheard values the node did not send (RSSI, SNR, HM).
+// 0 is a valid dBm / dB value, so it can not be the default.
+export const MH_NA = -999;
 
 // Reconnect flag for Background
 export interface ReconType {
@@ -378,21 +389,46 @@ export interface AprsSettings {
 }
 
 // Mheard interface
-// {"TYP":"MH","CALL":"OE1MOJ-1","DATE":"2026-04-28","TIME":"19:47:06","PLT":58,"HW":3,"MOD":136,"RSSI":-91,"SNR":-1,"DIST":1.8,"PL":3,"MESH":1,"NCNT":7}
+// {"TYP":"MH","CALL":"OE1MOJ-1","DATE":"2026-04-28","TIME":"19:47:06","PLT":58,"HW":3,"MOD":136,"RSSI":-91,"SNR":-1,"DIST":1.8,"PL":3,"MESH":1,"NCNT":7,
+//  "AGE":2,"HM":-3,"ROLE":"N","EX":1,"NB":4,"GW":0,"VIA":0}
+// Newer firmware omits what it does not know; older firmware sends none of the last 7 fields.
 export interface Mheard {
     TYP: string,
     CALL: string,
     DATE: string,
     TIME: string,
-    PLT: number,
+    PLT?: number,
     HW: number,
-    MOD: number,
-    RSSI: number,
-    SNR: number,
-    DIST: number,
-    PL: number,
-    MESH: number,
-    NCNT: number
+    MOD?: number,
+    RSSI?: number,
+    SNR?: number,
+    DIST?: number,
+    PL?: number,
+    MESH?: number,
+    NCNT?: number,
+    AGE?: number,
+    HM?: number,
+    ROLE?: string,
+    EX?: number,
+    NB?: number,
+    GW?: number,
+    VIA?: number
+}
+
+// Node Info S1 interface (second info json, firmware origin/dev)
+// {"TYP":"IS1","BDATE":"YYYYMMDD-HHMMSS"}
+export interface InfoDataS1 {
+    TYP: string,
+    BDATE: string
+}
+
+// Node Info S2 interface (third info json, battery charge state)
+// {"TYP":"IS2","CHG":"charging|full|discharging|no battery","CHGMA":123}
+// CHGMA optional (missing where PMU has no current measurement / read failed).
+export interface InfoDataS2 {
+    TYP: string,
+    CHG: string,
+    CHGMA?: number
 }
 
 // Config sent from Node Finish message

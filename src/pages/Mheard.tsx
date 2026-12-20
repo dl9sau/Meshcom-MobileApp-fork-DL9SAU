@@ -9,7 +9,7 @@ import GatewayStore from '../store/GatewayStore';
 import { fmtHeyRate, fmtRateShort } from '../utils/RateStats';
 import NodeRuntimeStore from '../store/NodeRuntimeStore';
 import { getMheards, getConfigStore } from '../store/Selectors';
-import {ConfType, MheardType} from '../utils/AppInterfaces';
+import {ConfType, MheardType, MH_NA} from '../utils/AppInterfaces';
 import './Mheard.css';
 import { useEffect } from 'react';
 import { useStoreState } from 'pullstate';
@@ -82,7 +82,7 @@ const Mheard = () => {
                                                     </div>
                                                     <div className='rowcont'>
                                                         <div>RSSI:</div>
-                                                        <div className='value'>{mhs.mh_rssi}dBm</div>
+                                                        <div className='value'>{mhs.mh_rssi !== MH_NA ? mhs.mh_rssi + "dBm" : "n.a."}</div>
                                                     </div>
                                                     <div className='rowcont'>
                                                         <div>Hw:</div>
@@ -96,7 +96,7 @@ const Mheard = () => {
                                                     </div>
                                                     <div className='rowcont'>
                                                         <div className='value_r'>SNR:</div>
-                                                        <div className='value'>{mhs.mh_snr}dB</div>
+                                                        <div className='value'>{mhs.mh_snr !== MH_NA ? mhs.mh_snr + "dB" : "n.a."}</div>
                                                     </div>
 
                                                     <div className='rowcont'>

@@ -40,10 +40,12 @@ import WxDataStore from '../store/WxData';
 import ScanI2CStore from '../store/ScanI2CStore';
 import SensorSettingsStore from '../store/SensorSettings';
 import { useRef } from 'react';
-import { PosType, MsgType, ConfType, MheardType, SensorSettings, WxData, GpsData, WifiSettings, InfoData, NodeSettings, AprsSettings, Mheard, SensorSettingsS1, WifiSettings2 } from '../utils/AppInterfaces';
+import { PosType, MsgType, ConfType, MheardType, MH_NA, SensorSettings, WxData, GpsData, WifiSettings, InfoData, InfoDataS1, InfoDataS2, NodeSettings, AprsSettings, Mheard, SensorSettingsS1, WifiSettings2 } from '../utils/AppInterfaces';
 import ConfigObject from '../utils/ConfigObject';
 import DatabaseService from '../DBservices/DataBaseService';
 import NodeInfoStore from '../store/NodeInfoStore';
+import NodeInfoStoreS1 from '../store/NodeInfoStoreS1';
+import NodeInfoStoreS2 from '../store/NodeInfoStoreS2';
 import NodeCmdStore from '../store/NodeCmdStore';
 import BleConfigFinish from '../store/BLEConfFin';
 import UpdateFW from '../store/UpdtFW';
@@ -118,7 +120,8 @@ export function useMSG() {
                 let to_callsign_ = "";
                 let node_hops = -1;   // hops of this packet (0 = direct), for persisting on the position
                 let node_via = "";    // route path string, for persisting on the position
-                const msgID = msg.getUint32(2, false);
+                // msg_id is written little-endian on the wire (wire-format §1.1)
+                const msgID = msg.getUint32(2, true);
                 console.log("MSGID: " + msgID);
                 let route_calls = false;
                 let isDM_ = 0;    // flag broadcast or DM message
@@ -259,19 +262,6 @@ export function useMSG() {
                             StatsService.notePath(route_call_arr, node_call_ref.current, true);
                         }
 
-                        // the last 4 bytes are the unix timestamp from node
-                        const unix_time = msg.getUint32(msg_len - 5, false) * 1000; // convert to ms
-                        console.log("Node Unix Time: " + unix_time);
-                        const node_time = format(unix_time, "HH:mm:ss");
-                        const node_date = format(unix_time, "yyyy-MM-dd");
-                        console.log("Node Date: " + node_date);
-                        console.log("Node Time: " + node_time);
-                        // we only take the time if it is after 2023-01-01 (node default time is 2023-01-01 00:00:00)
-                        if(isAfter(unix_time, new Date(2024,1,1)) && isBefore(unix_time, now_timestamp + /*24h */ 86400000)){
-                            timestamp_node = unix_time;
-                        } else {
-                            console.log("Node Time not valid! Using current time!");
-                        }
                     } else if (from_callsign_ !== "") {
                         // direct reception (no relay in path) -> 0 hops
                         node_hops = 0;
@@ -289,6 +279,23 @@ export function useMSG() {
                     // alike (this sits before the two type branches on purpose); the node's
                     // own advertised neighbour count decides later, see the service.
                     GatewayInference.observePath(node_path, Date.now(), node_call_ref.current);
+
+                    // Node-supplied unix timestamp (BLE notification trailer, wire-format §4.3).
+                    // Read for every 0x40 text/pos frame, not only when a via path is present.
+                    if (msg_len >= 5) {
+                        const unix_time = msg.getUint32(msg_len - 5, false) * 1000; // convert to ms
+                        console.log("Node Unix Time: " + unix_time);
+                        const node_time = format(unix_time, "HH:mm:ss");
+                        const node_date = format(unix_time, "yyyy-MM-dd");
+                        console.log("Node Date: " + node_date);
+                        console.log("Node Time: " + node_time);
+                        // only accept if after 2024-01-01 and not more than 24h in the future
+                        if(isAfter(unix_time, new Date(2024,1,1)) && isBefore(unix_time, now_timestamp + /*24h */ 86400000)){
+                            timestamp_node = unix_time;
+                        } else {
+                            console.log("Node Time not valid! Using current time!");
+                        }
+                    }
 
                     // Learn HF-local nodes from a gw=0 TEXT message (byte6 0x80 = msg_server
                     // clear). msg_server is the network-wide gateway/loop-protection flag:
@@ -1401,6 +1408,34 @@ export function useMSG() {
 
                             }
 
+                            case "IS1": {
+                                // {"TYP":"IS1","BDATE":"20260925-110603"}
+                                LogS.log(0, "NodeInfo S1 Data received!");
+
+                                const info_data_s1:InfoDataS1 = json_data;
+                                console.log("Build Date: " + (info_data_s1.BDATE ?? ""));
+
+                                NodeInfoStoreS1.update(s => {
+                                    s.infoDataS1 = info_data_s1;
+                                });
+
+                                break;
+                            }
+
+                            case "IS2": {
+                                // {"TYP":"IS2","CHG":"charging","CHGMA":312}
+                                LogS.log(0, "NodeInfo S2 Data received!");
+
+                                const info_data_s2:InfoDataS2 = json_data;
+                                console.log("Charge state: " + (info_data_s2.CHG ?? "") + " " + (info_data_s2.CHGMA ?? ""));
+
+                                NodeInfoStoreS2.update(s => {
+                                    s.infoDataS2 = info_data_s2;
+                                });
+
+                                break;
+                            }
+
                             case "SE": {
                                 LogS.log(0, "Sensor Settings received!");
 
@@ -1580,6 +1615,7 @@ export function useMSG() {
 
                             case "MH": {
                                 // D{"TYP":"MH","CALL":"OE1KFR-2","DATE":"2023-01-01","TIME":"00:00:41","PLT":33,"HW":10,"MOD":3,"RSSI":-44,"SNR":6}
+                                // Newer firmware (origin/dev) omits unknown fields and appends AGE,HM,ROLE,EX,NB,GW,VIA.
                                 console.log("Mheard received!");
 
                                 const mheard:Mheard = json_data;
@@ -1598,47 +1634,25 @@ export function useMSG() {
                                     break;
                                 }
 
-                                // if distance is not set from node, check if position is cached in MheardStaticStore and calc distance
-                                /*let calced_dist = 0;
-
-                                if(mheard.DIST === 0){
-                                    const cachedPos = MheardStaticStore.getCachedPos(mheard.CALL);
-                                    if(cachedPos.length === 1){
-                                        console.log("MHANDLER: Mheard Cached Position found for: " + mheard.CALL);
-                                        console.log("MHANDLER: Mheard Cached Pos: " + JSON.stringify(cachedPos));
-                                        // calculate distance
-                                        calced_dist = calcDistance(cachedPos[0]);
-                                        console.log("MHANDLER: Mheard Calced Distance: " + calced_dist);
-                                    }
-                                    if (cachedPos.length === 0){
-                                        console.log("MHANDLER: Mheard no Cached Position found for: " + mheard.CALL);
-                                        // get it from the DB
-                                        await DatabaseService.getPos(mheard.CALL).then((pos: PosType | null) => {
-                                            if (pos !== null && pos !== undefined) {
-                                                MheardStaticStore.setCachedPos(pos);
-                                                // calculate distance
-                                                calced_dist = calcDistance(pos);
-                                                console.log("MHANDLER: Mheard Calced Distance: " + calced_dist);
-                                            } else {
-                                                console.log("MHANDLER: Mheard Position not found in DB!");
-                                            }
-                                        });
-                                    }
-                                }
-
-                                if (calced_dist !== 0 && mheard.DIST === 0) {
-                                    mheard.DIST = calced_dist;
-                                }*/
-
-                                // if NCNT is not provided, set it to 0
-                                if(mheard.NCNT === undefined || mheard.NCNT === null){
-                                    mheard.NCNT = 0;
-                                }
+                                // tolerate missing fields (older/newer firmware). DIST stays numeric (-1 when unknown).
+                                const mh_rssi = typeof mheard.RSSI === 'number' ? mheard.RSSI : MH_NA;
+                                const mh_snr = typeof mheard.SNR === 'number' ? mheard.SNR : MH_NA;
+                                const mh_dist_raw = typeof mheard.DIST === 'number' ? mheard.DIST : -1;
+                                const mh_pl = typeof mheard.PL === 'number' ? mheard.PL : 0;
+                                const mh_mesh = typeof mheard.MESH === 'number' ? mheard.MESH : 0;
+                                const mh_ncnt = typeof mheard.NCNT === 'number' ? mheard.NCNT : 0;
+                                const mh_hm = typeof mheard.HM === 'number' ? mheard.HM : MH_NA;
+                                const mh_gw = typeof mheard.GW === 'number' ? mheard.GW : 0;
+                                const mh_role = typeof mheard.ROLE === 'string' ? mheard.ROLE : "";
+                                const mh_ex = typeof mheard.EX === 'number' ? mheard.EX : 0;
+                                const mh_nb = typeof mheard.NB === 'number' ? mheard.NB : 0;
+                                const mh_age = typeof mheard.AGE === 'number' ? mheard.AGE : undefined;
+                                const mh_via = typeof mheard.VIA === 'number' ? mheard.VIA : undefined;
 
                                 // D1b: same self-reported neighbour count, second source
                                 // (the Mheard list our own node keeps about this station)
-                                if (mheard.NCNT > 0)
-                                    GatewayInference.noteAdvertised(mheard.CALL, mheard.NCNT, now_timestamp);
+                                if (mh_ncnt > 0)
+                                    GatewayInference.noteAdvertised(mheard.CALL, mh_ncnt, now_timestamp);
 
                                 // D3: HEY is the one beacon with a FIXED interval (15 min),
                                 // which is what makes it the clean link measure - see
@@ -1665,15 +1679,22 @@ export function useMSG() {
                                     mh_timestamp:now_timestamp,
                                     mh_nodecall:node_call_ref.current,
                                     mh_callSign:mheard.CALL,
-                                    mh_date:mheard.DATE,
-                                    mh_time:mheard.TIME,
-                                    mh_rssi:mheard.RSSI,
-                                    mh_snr:mheard.SNR,
-                                    mh_hw:hwtable[mheard.HW],
-                                    mh_distance:+mheard.DIST.toFixed(2),
-                                    mh_pl:mheard.PL,
-                                    mh_mesh:mheard.MESH,
-                                    mh_ncnt:mheard.NCNT
+                                    mh_date:mheard.DATE ?? "",
+                                    mh_time:mheard.TIME ?? "",
+                                    mh_rssi:mh_rssi,
+                                    mh_snr:mh_snr,
+                                    mh_hw:hwtable[mheard.HW] ?? "",
+                                    mh_distance:+mh_dist_raw.toFixed(2),
+                                    mh_pl:mh_pl,
+                                    mh_mesh:mh_mesh,
+                                    mh_ncnt:mh_ncnt,
+                                    mh_hm:mh_hm,
+                                    mh_gw:mh_gw,
+                                    mh_role:mh_role,
+                                    mh_ex:mh_ex,
+                                    mh_nb:mh_nb,
+                                    mh_age:mh_age,
+                                    mh_via:mh_via
                                 }
 
                                 return (new_mheard);

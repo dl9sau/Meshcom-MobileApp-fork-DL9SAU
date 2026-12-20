@@ -4,7 +4,7 @@ import { IonButton, IonButtons, IonCard, IonCardContent, IonCardHeader, IonCardT
 import { useStoreState } from 'pullstate';
 import { getConfigStore, getGpsData, getSensorSettings, getWxData, getDevID, getBLEconnStore, getAppActiveState } from '../store/Selectors';
 import ConfigStore from '../store/ConfStore';
-import { ConfType, GpsData, WxData, SensorSettings, SensorSettingsS1 } from '../utils/AppInterfaces';
+import { ConfType, GpsData, WxData, SensorSettings, SensorSettingsS1, InfoDataS1, InfoDataS2 } from '../utils/AppInterfaces';
 import {useBLE} from '../hooks/BleHandler';
 import AppActiveState  from '../store/AppActive';
 import { DevIDStore } from '../store';
@@ -19,6 +19,8 @@ import BLEconnStore from '../store/BLEconnected';
 import ConfigObject from '../utils/ConfigObject';
 import LogS from '../utils/LogService';
 import SensorSettingsS1Store from '../store/SensorSettingsS1';
+import NodeInfoStoreS1 from '../store/NodeInfoStoreS1';
+import NodeInfoStoreS2 from '../store/NodeInfoStoreS2';
 import { StatsPanel } from '../components/StatsPanel';
 
 
@@ -41,6 +43,10 @@ const Info: React.FC = () => {
   const SensorSettings_s:SensorSettings = useStoreState(SensorSettingsStore, getSensorSettings);
 
   const sensorSettingsS1_s:SensorSettingsS1 = SensorSettingsS1Store.useState(s => s.sensorSettingsS1);
+
+  // node info S1 (firmware build date) and S2 (battery charge state), both optional
+  const infoDataS1_s:InfoDataS1 = NodeInfoStoreS1.useState(s => s.infoDataS1);
+  const infoDataS2_s:InfoDataS2 = NodeInfoStoreS2.useState(s => s.infoDataS2);
 
   // app active state
   const app_active_s:boolean = AppActiveState.useState(s => s.active);
@@ -280,6 +286,8 @@ const Info: React.FC = () => {
         <div className="info-box">
           <div>
             <div>Node FW: {config_s.fw_ver}</div>
+            {infoDataS1_s.TYP === "IS1" && infoDataS1_s.BDATE && <div>Build: {infoDataS1_s.BDATE}</div>}
+            {infoDataS2_s.TYP === "IS2" && infoDataS2_s.CHG && <div>Charge: {infoDataS2_s.CHG}{infoDataS2_s.CHGMA !== undefined ? " (" + infoDataS2_s.CHGMA + " mA)" : ""}</div>}
             <div>App Version: 4.27-DL9SAU-g{__GIT_HASH__}</div>
           </div>
         </div>

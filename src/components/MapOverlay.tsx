@@ -1,6 +1,6 @@
 import { IonButton, IonCard, IonCardContent, IonCardHeader, IonCardTitle, IonCol, IonGrid, IonRow, IonText } from "@ionic/react";
 
-import { PosType } from "../utils/AppInterfaces";
+import { PosType, MH_NA } from "../utils/AppInterfaces";
 import { useState, useRef } from "react";
 import { useStoreState } from "pullstate";
 import DMfrmMapStore from "../store/DMfrmMap";
@@ -224,8 +224,8 @@ export const MapOverlay: React.FunctionComponent<MapOverlayProps> = ({ callSign,
                                 </> : <></>}
                                 {/* SNR/RSSI shown whenever available (direct nodes) - also in
                                     the compact line view, where it's relevant for a direct link */}
-                                {mheard ? <>
-                                    <IonText>SNR {mheard.mh_snr}dB / RSSI {mheard.mh_rssi}dBm</IonText><br />
+                                {mheard && (mheard.mh_snr !== MH_NA || mheard.mh_rssi !== MH_NA) ? <>
+                                    <IonText>{mheard.mh_snr !== MH_NA ? "SNR " + mheard.mh_snr + "dB" : ""}{mheard.mh_snr !== MH_NA && mheard.mh_rssi !== MH_NA ? " / " : ""}{mheard.mh_rssi !== MH_NA ? "RSSI " + mheard.mh_rssi + "dBm" : ""}</IonText><br />
                                 </> : <></>}
                                 {nodeInfo && nodeInfo.hops >= 0 ? <>
                                     <IonText>Hops: {nodeInfo.hops}</IonText><br />
