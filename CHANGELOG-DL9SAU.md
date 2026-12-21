@@ -225,6 +225,11 @@ changes of this fork relative to upstream. The in-app version shows
   matched anywhere in the text on receive, so referenced stations are still notified.
 - **Tap** (short press) a DM message to **prefill the To-Callsign** with the
   conversation partner (their call if they wrote it, the recipient if you did).
+- **Ack status is explicit now.** Your own messages keep the familiar *sent* (✓),
+  *heard* (cloud) and *acked* (cloud+check) icons, but an own direct message that
+  gets no ACK within **6 minutes** now flips to **unconfirmed** (⚠) instead of
+  looking still-sent. When the firmware attributes the ACK (4.41a+), the
+  acknowledging station (`ackCall`) is shown next to the icon.
 - **Resend** for your own *unacknowledged* messages — sends directly, no retype.
   Offered until a real **ACK** arrives (cloud-with-check), so it stays available at
   the intermediate "heard via gateway" state (plain cloud, `ack` 1) — only a true

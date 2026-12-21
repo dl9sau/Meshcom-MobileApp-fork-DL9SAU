@@ -14,6 +14,10 @@
 /ios
 
 
+# session scratch / working notes (never commit)
+/resume.txt
+/2026-12-19-upgrade-plan.md
+
 # misc
 .DS_Store
 .env.local
