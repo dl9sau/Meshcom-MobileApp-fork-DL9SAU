@@ -1090,3 +1090,14 @@ PRs gehen gegen den **`dev`**-Branch, vorher auf den aktuellen Stand rebasen;
 
 - **msgNr-Wrap / ACK-Revalidierung (Design-Problem):** `msg_id`/`msgNr` ist nur 10 Bit (0–1023, Firmware: `((node_id & 0x3FFFFF) << 10) | counter&0x3FF`). Bei Wrap kann dieselbe `msgNr` alte DB-Einträge treffen → Duplikat-Verwerfung oder falsches „acked“. Aktuell: ACK-Lookup `WHERE msgNr = ...` (ohne Zeit/Kontext), Dedup ebenfalls msgNr-basiert. Fix-Richtung (bewusster eigener Schritt, keine Protokolländerung): ACK nur auf **frische** eigene Nachricht anwenden (gleiche `msgNr` + plausibler Text/Kontext, z. B. nicht älter als ~1 h; HF-ACK ist praktisch sofort, großzügig wegen Retries/Teile). Alte Nachricht (z. B. >1 h) darf durch aktuelle ACK mit gleicher msgNr **nicht** revalidiert werden. Ebenso Dedup auf Zeitfenster begrenzen. `ackCall` (später) nur hochstufen, nie zurückstufen.
 - **Fremd-DMs (isForeignDm) — bewusste Fork-Entscheidung:** Upstream hat seit Commit `974b174` (2026-09-29, „drop DMs not addressed to the connected node …“) fremde, über ein Gateway gesehene Dritt-DMs hart verworfen. Wir behalten das Fork-Verhalten bei (Amateurfunk = offener Funkdienst): fremde DMs bleiben sichtbar/empfangbar; Default bei Neuinstallation ist **„nur die an mich / von mir“** (`dmShowAll` aus), der Nutzer kann „Show others' DMs (monitor)“ bewusst einschalten. Keine harte Verwerfung.
+
+## Erledigt / einordnung (2026-12-21)
+
+- **AL (AppLink):** Status-Antwort (`TYP:"AL"`) wird geparst und im Wifi-Store
+  (`alStatus`, `wifiSettings.AL/ALPW`) abgelegt. Bewusst **kein** LAN-Transport/
+  `-UI` portiert — der Fork hat keinen `transport/`-Pfad dafür; die Felder sind
+  aber kompatibel, falls das später nachgeholt wird.
+- **NodeJson-Normalisierung:** Upstream-Ansatz (Defaults für fehlende/falsche
+  Felder, try/catch um `JSON.parse`, PageErrorBoundary pro Tab) übernommen.
+  `SN2`/`AL`/`MH` bleiben bewusst ohne Defaults: `SN2` bedeutet "Key fehlt =
+  Wert aus SN/SN1 behalten", und `MH` hat bereits eigene tolerante Pfade.

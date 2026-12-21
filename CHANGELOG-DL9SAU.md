@@ -31,6 +31,17 @@ changes of this fork relative to upstream. The in-app version shows
   upstream app fixed the same thing independently — same approach; it drops the VIA
   node from the display, we keep it bracketed.)
 
+### Upstream protocol compatibility (2026-12-21)
+
+- SN1/SN2 node settings registers are read; SN2 keys are merged back into the SN/SN1 stores.
+- DM echo strips only the trailing `{NNN}` node PN counter, so `{` inside the text stays intact.
+- AppLink status (`AL` answer: on/off, password set, IP/port) is recorded in the Wifi store;
+  the fork has no LAN transport, so only the status/flags are kept (no LAN UI).
+- Node config JSONs (G/W/I/IS1/IS2/SE/S1/SW/S2/SN/SN1/SA) get store defaults for
+  missing/null/wrong-typed fields, and bad JSON no longer takes down a page
+  (per-tab error boundary). MH/SN2/AL keep their own (fork-compatible) handling.
+- In-app version: `4.31-DL9SAU-g<hash>`.
+
 ### Features
 
 **Chat**

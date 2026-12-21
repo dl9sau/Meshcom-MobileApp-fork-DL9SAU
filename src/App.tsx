@@ -23,6 +23,7 @@ import Tab3 from './pages/Chat';
 import Mheard from './pages/Mheard';
 import Info from './pages/Info';
 import Map from './pages/Map';
+import PageErrorBoundary from './components/PageErrorBoundary';
 
 /* Core CSS required for Ionic components to work properly */
 import '@ionic/react/css/core.css';
@@ -162,22 +163,22 @@ const Appl: React.FC = () => {
       <IonTabs>
         <IonRouterOutlet>
           <Route exact path="/connect">
-            <Tab1 />
+            <PageErrorBoundary name="Connect"><Tab1 /></PageErrorBoundary>
           </Route>
           <Route exact path="/settings">
-            <Tab2 />
+            <PageErrorBoundary name="Settings"><Tab2 /></PageErrorBoundary>
           </Route>
           <Route path="/chat">
-            <Tab3 />
+            <PageErrorBoundary name="Chat"><Tab3 /></PageErrorBoundary>
           </Route>
           <Route path="/map">
-            <Map />
+            <PageErrorBoundary name="Map"><Map /></PageErrorBoundary>
           </Route>
           <Route path="/mheard">
-            <Mheard />
+            <PageErrorBoundary name="MHeard"><Mheard /></PageErrorBoundary>
           </Route>
           <Route path="/info">
-            <Info />
+            <PageErrorBoundary name="Info"><Info /></PageErrorBoundary>
           </Route>
           <Route exact path="/">
             <Redirect to="/connect" />

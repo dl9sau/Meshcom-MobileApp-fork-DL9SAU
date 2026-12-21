@@ -25,7 +25,7 @@ import {NodeSettings} from "../utils/AppInterfaces";
     BOOST: boolean
  */
 
-const defaultNodeSettings:NodeSettings = {
+export const defaultNodeSettings:NodeSettings = {
     TYP: "SN",
     GW: false,
     WS: false,
