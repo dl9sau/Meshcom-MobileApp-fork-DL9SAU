@@ -34,6 +34,7 @@ import {aprs_char_table, aprs_pri_symbols} from '../store/AprsSymbols';
 import {hwtable} from '../store/HwTable';
 import {modtable} from '../store/ModTable';
 import { format, compareAsc, isAfter, fromUnixTime, isBefore } from "date-fns";
+import { stripPnSuffix } from "../utils/PnRetry";
 import GpsDataStore from '../store/GpsData';
 import WxDataStore from '../store/WxData';
 //import AprsCmtStore from '../store/AprsCmtStore';
@@ -61,10 +62,12 @@ import HfHeardService from '../utils/HfHeardService';
 import { computeGlobeState } from '../utils/GlobeState';
 import { distanceKm } from '../utils/GeoUtils';
 import NodeSettingsStore from '../store/NodeSettingsStore';
+import NodeSettingsStoreS1 from '../store/NodeSettingsStoreS1';
 import LogS from '../utils/LogService';
 import AprsSettingsStore from '../store/AprSettingsStore';
 import SensorSettingsS1Store from '../store/SensorSettingsS1';
 import WifiSettingsStore2 from '../store/WiFiSettings2';
+import { splitSn2 } from '../utils/NodeSettingsS2';
 
 
 export function useMSG() {
@@ -666,15 +669,10 @@ export function useMSG() {
                         if(!show_msg) return;
                     }
 
-                    // if the message is a DM remove {number at end
+                    // if the message is a DM remove trailing {NNN (node-appended PN counter)
                     if(msg_text_.includes("{") && isDM_ === 1. && from_callsign_ === node_call_ref.current){
-                        // if we have more than one sign, we remove the text before the last one
-                        // get the last sign index
-                        const last_sign_index = msg_text_.lastIndexOf("{");
-                        console.log("Last Sign Index: " + last_sign_index);
-                        console.log("Msg Text Len: " + msg_text_.length);   
-                        const slicedTxt = msg_text_.slice(0, last_sign_index);
-                        msg_text_ = slicedTxt;
+                        // only the trailing {NNN the node appended, a "{" inside the text stays
+                        msg_text_ = stripPnSuffix(msg_text_);
                     }
 
                     // set the time if it is a valid time
@@ -1560,6 +1558,40 @@ export function useMSG() {
                                 // update nodesettings store
                                 NodeSettingsStore.update(s => {
                                     s.nodeSettings = node_settings;
+                                });
+
+                                break;
+                            }
+
+                            case "SN1": {
+                                //{"TYP":"SN1","VIA":true,"VIACALL":"OE1KFR-12","WSPWD":"","ASYM":false,"TZ":"CET-1CEST,M3.5.0,M10.5.0/3"}
+                                LogS.log(0, "Node Settings S1 received!");
+
+                                const node_settings_s1:NodeSettingsS1 = json_data;
+
+                                console.log("VIA: " + node_settings_s1.VIA);
+                                console.log("VIACALL: " + node_settings_s1.VIACALL);
+
+                                // update nodesettings S1 store
+                                NodeSettingsStoreS1.update(s => {
+                                    s.nodeSettingsS1 = node_settings_s1;
+                                });
+
+                                break;
+                            }
+
+                            case "SN2": {
+                                //{"TYP":"SN2","GWS":"","BLED":true,"CHGLED":true,"BLEDS":false,"NCON":false,"KISS":0,"BEEP":false}
+                                // comes right after SN1, its keys are merged into the SN and SN1 stores
+                                LogS.log(0, "Node Settings S2 received!");
+
+                                const parts = splitSn2(json_data as NodeSettingsS2);
+
+                                NodeSettingsStore.update(s => {
+                                    Object.assign(s.nodeSettings, parts.sn);
+                                });
+                                NodeSettingsStoreS1.update(s => {
+                                    Object.assign(s.nodeSettingsS1, parts.s1);
                                 });
 
                                 break;

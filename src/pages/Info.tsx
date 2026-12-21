@@ -288,7 +288,7 @@ const Info: React.FC = () => {
             <div>Node FW: {config_s.fw_ver}</div>
             {infoDataS1_s.TYP === "IS1" && infoDataS1_s.BDATE && <div>Build: {infoDataS1_s.BDATE}</div>}
             {infoDataS2_s.TYP === "IS2" && infoDataS2_s.CHG && <div>Charge: {infoDataS2_s.CHG}{infoDataS2_s.CHGMA !== undefined ? " (" + infoDataS2_s.CHGMA + " mA)" : ""}</div>}
-            <div>App Version: 4.27-DL9SAU-g{__GIT_HASH__}</div>
+            <div>App Version: 4.31-DL9SAU-g{__GIT_HASH__}</div>
           </div>
         </div>
 

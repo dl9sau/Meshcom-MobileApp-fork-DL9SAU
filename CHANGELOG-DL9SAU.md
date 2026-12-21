@@ -34,6 +34,14 @@ changes of this fork relative to upstream. The in-app version shows
 ### Features
 
 **Chat**
+- **Fremde DMs bleiben sichtbar (bewusste Fork-Entscheidung).** Upstream verwirft
+  seit Commit `974b174` (2026-09-29, „drop DMs not addressed to the connected
+  node (gateway relays third-party DMs)“) Dritt-DMs, die über ein Gateway
+  hereinkommen, komplett. Wir behalten das Fork-Verhalten bei (Amateurfunk ist
+  offener Funkdienst in offener Sprache): solche DMs werden **nicht** verworfen.
+  Standard bei Neuinstallation bleibt **nur die an mich / von mir**
+  (`dmShowAll` aus); wer mitlesen will, kann das wie bisher über „Show others'
+  DMs (monitor)“ einschalten.
 - **Reading up no longer gets yanked down.** When you've scrolled up to re-read,
   a new message **keeps your place** instead of auto-scrolling to the bottom. A
   small **↓ button** shows whenever you're scrolled up (also handy to get back down

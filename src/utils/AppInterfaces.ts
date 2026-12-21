@@ -303,7 +303,10 @@ export interface WifiSettings {
     GW: string,
     AP: boolean,
     DNS: string,
-    SUB: string
+    SUB: string,
+    // AppLink (fw 4.40a+, boards with AppLink): AppLink on, node password set. Missing on older firmware
+    AL?: number,
+    ALPW?: number
 }
 
 // wifi settings 2nd interface
@@ -347,9 +350,9 @@ export interface WifiSettings2 {
     nsetdoc["MCR"] = meshcom_settings.node_cr;
     nsetdoc["MBW"] = meshcom_settings.node_bw;
     nsetdoc["GWNPOS"] = bGATEWAY_NOPOS;
-    nsetdoc["MHONLY"] = bMHONLY;
     nsetdoc["NOALL"] = bNoMSGtoALL;
     nsetdoc["GWS"] = meshcom_settings.node_gwsrv;
+ * nsetdoc["NOPMOTHER"], ["BLED"], ["CHGLED"] (newer firmware). BLED / CHGLED are left out if that LED is not fitted.
  */
 export interface NodeSettings {
     TYP: string,
@@ -369,7 +372,55 @@ export interface NodeSettings {
     GWNPOS: boolean,
     MHONLY: boolean,
     NOALL: boolean,
-    GWS: string
+    GWS: string,
+    NOPMOTHER?: boolean, // no foreign direct messages to the EXTUDP peer, missing = firmware without this setting
+    BLED?: boolean,      // board LED on, missing = no board LED
+    CHGLED?: boolean     // true = charge LED follows charging, false = dark, missing = no charge LED
+}
+
+// Node Settings additional interface
+/**
+ * nsetdoc1["TYP"] = "SN1";
+    nsetdoc1["VIA"] = bVIA;
+    nsetdoc1["VIACALL"] = meshcom_settings.node_via;
+    nsetdoc1["WSPWD"] = meshcom_settings.node_webpwd;
+    nsetdoc1["ASYM"] = bGPSAutosymbol;
+ * nsetdoc1["TZ"] = meshcom_settings.node_tz;
+ * nsetdoc1["MHOP"], ["MTU"], ["VOLT"], ["NCON"], ["KISS"] (newer firmware), ["BLEDS"], ["BEEP"] (also in SN2)
+ * WSPWD and ASYM moved from SN to SN1, missing with older firmware. TZ only with newer firmware (--settz)
+ */
+export interface NodeSettingsS1 {
+    TYP: string,
+    VIA: boolean,
+    VIACALL: string,
+    WSPWD?: string,
+    ASYM?: boolean,
+    TZ?: string,    // POSIX time zone rule, "" = no rule (fixed UTC offset), missing = firmware without time zone support
+    MHOP?: number,  // text hop limit (--maxhop)
+    MTU?: number,   // network MTU (--mtu)
+    VOLT?: boolean, // true = display shows the battery voltage, false = percent
+    NCON?: boolean, // net console on, missing = not in the firmware build
+    KISS?: number,  // KISS/TCP bit mask: 1 on, 2 TX, 4 RxMeta, 8 Auth, missing = not in the firmware build
+    MWAKE?: boolean, // a message wakes a display that is switched off (--msgwake), missing = older firmware
+    LEDNF?: string, // LEDs not fitted, e.g. "CHGLED". Not used, SN leaves out BLED / CHGLED for them anyway
+    BLEDS?: boolean, // board LED mode while BLED is on: true = steady, false = flash, missing = unknown / no board LED
+    BEEP?: boolean  // beeper on (--beep on/off), missing = board without beeper
+}
+
+// Third node settings json (fw 4.41a). Repeats keys of SN and SN1 that may be dropped there when SN / SN1
+// run into the BLE size limit, and carries BEEP for all boards with a beeper. Sent right after SN1.
+// {"TYP":"SN2","GWS":"","BLED":true,"CHGLED":true,"BLEDS":false,"NCON":false,"KISS":0,"BEEP":false}
+// Every key is optional: a key is missing if the board or build does not have the feature.
+export interface NodeSettingsS2 {
+    TYP: string,
+    GWS?: string,
+    BLED?: boolean,
+    CHGLED?: boolean,
+    BLEDS?: boolean,
+    LEDNF?: string,
+    NCON?: boolean,
+    KISS?: number,
+    BEEP?: boolean
 }
 
 // APRS Settings interface 

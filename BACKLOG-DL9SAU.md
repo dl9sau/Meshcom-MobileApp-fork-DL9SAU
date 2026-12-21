@@ -1085,3 +1085,8 @@ PRs gehen gegen den **`dev`**-Branch, vorher auf den aktuellen Stand rebasen;
   2026-08-27) — bewusst **nicht** „NO MESH": das behauptete, der Knoten sei nicht im Netz.
 - **Server ist Blackbox** (closed source) — er **strippt den Pfad** beim Verteilen
   (Feldbeobachtung). Der hintere Teil `>xxx,DEST` behält dagegen den HF-Teil vor dem Gatewayen.
+
+## Offene Punkte (Protokoll/DB, 2026-12-20)
+
+- **msgNr-Wrap / ACK-Revalidierung (Design-Problem):** `msg_id`/`msgNr` ist nur 10 Bit (0–1023, Firmware: `((node_id & 0x3FFFFF) << 10) | counter&0x3FF`). Bei Wrap kann dieselbe `msgNr` alte DB-Einträge treffen → Duplikat-Verwerfung oder falsches „acked“. Aktuell: ACK-Lookup `WHERE msgNr = ...` (ohne Zeit/Kontext), Dedup ebenfalls msgNr-basiert. Fix-Richtung (bewusster eigener Schritt, keine Protokolländerung): ACK nur auf **frische** eigene Nachricht anwenden (gleiche `msgNr` + plausibler Text/Kontext, z. B. nicht älter als ~1 h; HF-ACK ist praktisch sofort, großzügig wegen Retries/Teile). Alte Nachricht (z. B. >1 h) darf durch aktuelle ACK mit gleicher msgNr **nicht** revalidiert werden. Ebenso Dedup auf Zeitfenster begrenzen. `ackCall` (später) nur hochstufen, nie zurückstufen.
+- **Fremd-DMs (isForeignDm) — bewusste Fork-Entscheidung:** Upstream hat seit Commit `974b174` (2026-09-29, „drop DMs not addressed to the connected node …“) fremde, über ein Gateway gesehene Dritt-DMs hart verworfen. Wir behalten das Fork-Verhalten bei (Amateurfunk = offener Funkdienst): fremde DMs bleiben sichtbar/empfangbar; Default bei Neuinstallation ist **„nur die an mich / von mir“** (`dmShowAll` aus), der Nutzer kann „Show others' DMs (monitor)“ bewusst einschalten. Keine harte Verwerfung.
