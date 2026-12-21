@@ -46,9 +46,42 @@ describe("normalizeNodeJson", () => {
     expect(data.DISP).toBe(true);
   });
 
+  it("passes the optional fw 4.41a keys of W and S1 through and never invents them", () => {
+    const w = normalizeNodeJson({ TYP: "W", TEMP: 3.2, UVI: 2.5, WSPD: 12.3, WGST: 20.1 });
+    expect(w.data.UVI).toBe(2.5);
+    expect(w.data.WSPD).toBe(12.3);
+    expect(w.data.WGST).toBe(20.1);
+    const s1 = normalizeNodeJson({ TYP: "S1", SHT: false, SHTF: false, "226TX": true, WINDC: 2.4000001 });
+    expect(s1.data["226TX"]).toBe(true);
+    expect(s1.data.WINDC).toBe(2.4000001);
+    const bare = normalizeNodeJson({ TYP: "S1", SHT: false });
+    expect("226TX" in bare.data).toBe(false);
+    expect("WINDC" in bare.data).toBe(false);
+    expect("UVI" in normalizeNodeJson({ TYP: "W" }).data).toBe(false);
+  });
+
   it("leaves types without defaults untouched", () => {
     const mh = { TYP: "MH", CALL: "OE1KFR-2" };
     expect(normalizeNodeJson(mh).data).toBe(mh);
     expect(normalizeNodeJson({ TYP: "AL", ON: 1 }).fixed).toEqual([]);
+  });
+
+  it("does not turn missing validity keys of W into 0 and keeps them when sent", () => {
+    const old = normalizeNodeJson({ TYP: "W", TEMP: 21.5, QNH: 1000 });
+    expect("VOK" in old.data).toBe(false);
+    expect("VBAD" in old.data).toBe(false);
+    expect("UVI" in old.data).toBe(false);
+    const nw = normalizeNodeJson({ TYP: "W", TEMP: 21.5, VOK: 1, VBAD: 4, UVI: 0 });
+    expect(nw.data.VOK).toBe(1);
+    expect(nw.data.VBAD).toBe(4);
+    expect(nw.data.UVI).toBe(0);
+  });
+
+  it("does not add the INA226 keys to an S1 of a node without INA226", () => {
+    const { data } = normalizeNodeJson({ TYP: "S1", SHT: false, SHTF: false });
+    for (const k of ["226", "INA226", "SHUNT", "IMAX", "SAMP", "226F"]) expect(k in data).toBe(false);
+    const withIna = normalizeNodeJson({ TYP: "S1", SHT: false, SHTF: false, "226F": false, "226": true });
+    expect(withIna.data.INA226).toBe(false);
+    expect(withIna.data.SHUNT).toBe(0);
   });
 });

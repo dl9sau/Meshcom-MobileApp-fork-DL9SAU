@@ -29,7 +29,10 @@ import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { inaReadings } from '../utils/Ina226';
 import { chargeInfo } from '../utils/BatteryCharge';
+import { wxLiveRows } from '../utils/WxLive';
+import { altInfoText } from '../utils/Altitude';
 import { sensorChips, SensorState } from '../utils/SensorChips';
+import { quantityState, Q_TEMP, Q_TOUT, Q_HUM, Q_PRES, Q_QNH, Q_ALT, Q_GAS, Q_CO2, Q_INA226, Q_UVI, Q_WIND } from '../utils/SensorValid';
 
 
 
@@ -218,6 +221,21 @@ const Info: React.FC = () => {
   const showTemp = tempSensorOn || wx_s.TEMP !== 0;
   const showTout = SensorSettings_s.OW || wx_s.TOUT !== 0;
 
+  // row of a quantity by its validity bit (W.VOK / W.VBAD): value, "—" for a sensor that does not answer, no row
+  // without a sensor. Older firmware sends no bits: unknownShow is then the old rule
+  const qrow = (label:string, bit:number, unknownShow:boolean, text:string) => {
+    switch (quantityState(wx_s, bit)) {
+      case "value": return row(label, text);
+      case "failed": return row(label, <>— <small className="mc-note">sensor not responding</small></>);
+      case "none": return null;
+      default: return unknownShow ? row(label, text) : null;
+    }
+  };
+  // UV index and wind: the text is there only if the node sent a sample
+  const live = new Map(wxLiveRows(wx_s).map((r) => [r.label, r.value]));
+  const liveRows = ([["UV Index", Q_UVI], ["Wind", Q_WIND], ["Gust", Q_WIND]] as const)
+    .map(([label, bit]) => [label, bit, live.get(label)] as const);
+
   // sensor chip: on, off, or enabled but not found on the node
   const chip = (label:string, state:SensorState) => (
     <span className={"mc-chip" + (state === "on" ? " is-on" : state === "missing" ? " is-missing" : "")} key={label}
@@ -277,7 +295,7 @@ const Info: React.FC = () => {
             <div className="mc-rows">
               {row("Latitude", gps_s.LAT.toFixed(4) + "°")}
               {row("Longitude", gps_s.LON.toFixed(4) + "°")}
-              {row("Altitude", gps_s.ALT + " m")}
+              {row("Altitude", altInfoText(gps_s.ALT))}
               {nodeSettings_s.GPS && row("Satellites", gps_s.SAT)}
               {nodeSettings_s.GPS && row("HDOP", gps_s.HDOP)}
               {row("Next POS", fmtNextPos(gps_s.NEXT))}
@@ -293,21 +311,20 @@ const Info: React.FC = () => {
               <div className="mc-card-title">Sensors</div>
             </div>
             <div className="mc-rows">
-              {showTemp && row("Temp", wx_s.TEMP.toFixed(1) + " °")}
-              {showTout && row("TOUT", wx_s.TOUT.toFixed(1) + " °")}
-              {wx_s.HUM !== 0 && row("Humidity", wx_s.HUM.toFixed(1) + " %")}
-              {wx_s.PRES !== 0 && row("Press", wx_s.PRES.toFixed(1) + " hPa")}
-              {wx_s.QNH !== 0 && row("QNH", wx_s.QNH.toFixed(1) + " hPa")}
-              {wx_s.GAS !== 0 && row("GasRes", wx_s.GAS.toFixed(1) + " kΩ")}
-              {wx_s.CO2 !== 0 && row("eCO2", wx_s.CO2.toFixed(0) + " ppm")}
-              {wx_s.PRES !== 0 && row("Alt Press", wx_s.ALT.toFixed(0) + " m")}
-              {sensorSettingsS1_s.INA226 && <>
-                {inaReadings(wx_s).map(([label, text]) => <Fragment key={label}>{row(label, text)}</Fragment>)}
-              </>}
+              {qrow("Temp", Q_TEMP, showTemp, wx_s.TEMP.toFixed(1) + " °C")}
+              {qrow("TOUT", Q_TOUT, showTout, wx_s.TOUT.toFixed(1) + " °C")}
+              {qrow("Humidity", Q_HUM, wx_s.HUM !== 0, wx_s.HUM.toFixed(1) + " %")}
+              {qrow("Press", Q_PRES, wx_s.PRES !== 0, wx_s.PRES.toFixed(1) + " hPa")}
+              {qrow("QNH", Q_QNH, wx_s.QNH !== 0, wx_s.QNH.toFixed(1) + " hPa")}
+              {liveRows.map(([label, bit, text]) => <Fragment key={label}>{qrow(label, bit, text !== undefined, text ?? "—")}</Fragment>)}
+              {qrow("GasRes", Q_GAS, wx_s.GAS !== 0, wx_s.GAS.toFixed(1) + " kΩ")}
+              {qrow("eCO2", Q_CO2, wx_s.CO2 !== 0, wx_s.CO2.toFixed(0) + " ppm")}
+              {qrow("Alt Press", Q_ALT, wx_s.PRES !== 0, wx_s.ALT.toFixed(0) + " m")}
+              {inaReadings(wx_s).map(([label, text]) => <Fragment key={label}>{qrow(label, Q_INA226, sensorSettingsS1_s.INA226, text)}</Fragment>)}
             </div>
             <div className="mc-section-title">Enabled sensors</div>
             <div className="mc-chips">
-              {sensorChips(SensorSettings_s, sensorSettingsS1_s).map((c) => chip(c.label, c.state))}
+              {sensorChips(SensorSettings_s, sensorSettingsS1_s, wx_s).map((c) => chip(c.label, c.state))}
             </div>
             <div className="mc-rows mc-rows-after">
               {row("OneWire Pin", SensorSettings_s.OWPIN)}
@@ -353,6 +370,8 @@ const Info: React.FC = () => {
               ))}
             </IonList>
           </IonContent>
+          {/* the modal has no footer: keep the list above the Android navigation bar (edge-to-edge) */}
+          <div className="log-safe-bottom" />
           <IonToast
             isOpen={copyToastMsg !== ""}
             message={copyToastMsg}

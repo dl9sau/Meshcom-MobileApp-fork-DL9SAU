@@ -10,7 +10,7 @@ import { getDevID, getBLEconnStore, getConfigStore, getScanResult } from '../sto
 import ConfigStore from '../store/ConfStore';
 import { ConfType, InfoData, SensorSettings,WifiSettings, NodeSettings, SensorSettingsS1, WifiSettings2, NodeSettingsS1 } from '../utils/AppInterfaces';
 import { iosTransitionAnimation, RangeValue } from '@ionic/core';
-import { chevronDown, chevronForward, eyeOutline, eyeOffOutline, checkmarkCircle, idCardOutline, wifiOutline, mapOutline, chatboxOutline, pricetagOutline, bluetoothOutline, timeOutline, locationOutline, globeOutline, peopleOutline, toggleOutline, flashOutline, serverOutline, hardwareChipOutline, thermometerOutline, gitNetworkOutline, swapHorizontalOutline, gitBranchOutline, keyOutline, terminalOutline, constructOutline, listOutline, bulbOutline, desktopOutline, sunnyOutline, lockClosedOutline, volumeHighOutline } from 'ionicons/icons';
+import { chevronDown, chevronForward, eyeOutline, eyeOffOutline, checkmarkCircle, idCardOutline, wifiOutline, mapOutline, chatboxOutline, pricetagOutline, bluetoothOutline, timeOutline, locationOutline, globeOutline, peopleOutline, toggleOutline, flashOutline, serverOutline, hardwareChipOutline, thermometerOutline, gitNetworkOutline, swapHorizontalOutline, gitBranchOutline, keyOutline, terminalOutline, constructOutline, listOutline, bulbOutline, desktopOutline, sunnyOutline, lockClosedOutline, volumeHighOutline, navigateOutline } from 'ionicons/icons';
 import {aprs_char_table, aprs_pri_symbols} from '../store/AprsSymbols';
 import AlertCard from '../components/AlertCard';
 import { PhonePosResult, phonePosText } from '../utils/GeoError';
@@ -34,9 +34,12 @@ import MheardStaticStore from '../utils/MheardStaticStore';
 import AprsSettingsStore from '../store/AprSettingsStore';
 import { usePhoneGps } from '../utils/PhoneGps';
 import { normalizeCallsignSsid } from '../utils/Callsign';
-import { checkIna226, inaNumText, inaSampleLabel, INA_SAMPLES, INA_SHUNT_MIN, INA_SHUNT_MAX, INA_IMAX_MIN, inaImaxLimit } from '../utils/Ina226';
+import { checkIna226, inaNumText, inaSampleLabel, INA_SAMPLES, INA_SHUNT_MIN, INA_SHUNT_MAX, INA_IMAX_MIN, inaImaxLimit, toNum } from '../utils/Ina226';
 import { ledSettings, chargeLedChoice, chargeLedCmd, ChargeLedChoice, boardLedCmd } from '../utils/NodeLeds';
-import { parseWindPin, WIND_PIN_MAX } from '../utils/WindSensor';
+import { POSPRE_OPTIONS, posPrecOption, posPrecCmd } from '../utils/PosPrecision';
+import { altFieldText, parseAltInput, ALT_MIN, ALT_MAX } from '../utils/Altitude';
+import { parseWindPin, WIND_PIN_MAX, parseWindCal, fmtWindCal, WIND_CAL_MIN, WIND_CAL_MAX } from '../utils/WindSensor';
+import { parsePin, RAK_ONEWIRE_PIN_MIN } from '../utils/PinInput';
 import { checkNetPassword, MAX_NET_PWD_CHARS } from '../utils/NetPassword';
 import { checkMaxVoltage, isSingleCellMaxV, MAXV_MIN, MAXV_MAX } from '../utils/MaxVoltage';
 import { checkManualCommand, MAX_MANUAL_CMD_BYTES } from '../utils/ManualCommand';
@@ -219,6 +222,8 @@ const Tab2: React.FC = () => {
   const [shUserBtns, setShUserBtns] = useState<boolean>(false);
   const [shSensorSet, setShSensorSet] = useState<boolean>(false);
   const [shAprsSet, setShAprsSet] = useState<boolean>(false);
+  const [shPosGps, setShPosGps] = useState<boolean>(false);
+  const [shPosPrec, setShPosPrec] = useState<boolean>(false);
   // INA226 settings, the node sends them in S1
   const [shIna, setShIna] = useState<boolean>(false);
   const [inaShuntText, setInaShuntText] = useState<string>("");
@@ -345,6 +350,10 @@ const Tab2: React.FC = () => {
   useEffect(() => {
     setWindPinText(sensorSettingsS1_s.WINDP !== undefined ? String(sensorSettingsS1_s.WINDP) : "");
   }, [sensorSettingsS1_s.WINDP]);
+  const [windCalText, setWindCalText] = useState<string>("");
+  useEffect(() => {
+    setWindCalText(fmtWindCal(sensorSettingsS1_s.WINDC));
+  }, [sensorSettingsS1_s.WINDC]);
 
   // LEDs of the node, shown only for the keys the node sends in SN
   const leds = ledSettings(nodeSettings);
@@ -393,7 +402,7 @@ const Tab2: React.FC = () => {
   useEffect(() => {
     setInaShuntText(inaNumText(sensorSettingsS1_s.SHUNT));
     setInaImaxText(inaNumText(sensorSettingsS1_s.IMAX));
-    setInaSampSel(sensorSettingsS1_s.SAMP);
+    setInaSampSel(sensorSettingsS1_s.SAMP ?? 0);
   }, [sensorSettingsS1_s.SHUNT, sensorSettingsS1_s.IMAX, sensorSettingsS1_s.SAMP]);
   useEffect(() => {
     if (nodeSettingsS1_s.MHOP !== undefined) setMaxHopSel(nodeSettingsS1_s.MHOP);
@@ -1057,16 +1066,15 @@ const Tab2: React.FC = () => {
       case "owpin": {
         console.log("Setting Onewire Pin!");
 
-        // if the client is RAK4631 check if pin is in range 0-7 except pin 2 which is powering the sensor baords
+        // RAK4631: the node refuses pins up to 2 (pin 2 powers the sensor boards), nothing is sent for them
         if (config_s.hw === "RAK4631") {
-          if (owPinNr.current >= 1 && owPinNr.current <= MAX_PIN_NUM && owPinNr.current !== 2) {
+          if (owPinNr.current >= RAK_ONEWIRE_PIN_MIN && owPinNr.current <= MAX_PIN_NUM) {
             // set pin
             cmd_ = "--onewire gpio " + owPinNr.current.toString();
           } else {
-            owPinNr.current = 4;
             // show alert card
             setAlHeader("Wrong Onewire Pin Number!");
-            setAlMsg("Setting Pin to 4!");
+            setAlMsg("Pin Nr not in Range! RAK4631 takes pins " + RAK_ONEWIRE_PIN_MIN + " to " + MAX_PIN_NUM + ".");
             setShAlertCard(true);
           }
         } else {
@@ -1692,12 +1700,18 @@ const Tab2: React.FC = () => {
   const setOnewirePin = () => {
 
     if (owPinInputRef.current!.value !== undefined && owPinInputRef.current!.value !== null) {
-      const pin_str = owPinInputRef.current!.value.toString();
-      const pin_nr = +pin_str;
+      // empty, a decimal or text is no pin (a plain + would make it 0 or 1.5)
+      const pin_nr = parsePin(owPinInputRef.current!.value, MAX_PIN_NUM);
+      const rakRefuses = config_s.hw === "RAK4631" && pin_nr !== null && pin_nr < RAK_ONEWIRE_PIN_MIN;
 
       console.log("Setting Onewire Pin: " + pin_nr);
 
-      if (pin_nr >= 0 && pin_nr <= MAX_PIN_NUM) {
+      if (rakRefuses) {
+        // the node refuses it: show only that, nothing is sent
+        setAlHeader("Wrong Onewire Pin Number!");
+        setAlMsg("Pin Nr not in Range! RAK4631 takes pins " + RAK_ONEWIRE_PIN_MIN + " to " + MAX_PIN_NUM + ".");
+        setShAlertCard(true);
+      } else if (pin_nr !== null) {
           owPinNr.current = pin_nr;
           sendTxtCmd("owpin");
           setAlHeader("Onewire Pin set!");
@@ -1718,12 +1732,11 @@ const Tab2: React.FC = () => {
   const setUserButtonPin = async () => {
 
     if (userBtnInputRef.current!.value !== undefined && userBtnInputRef.current!.value !== null) {
-      const pin_str = userBtnInputRef.current!.value.toString();
-      const pin_nr = +pin_str;
+      const pin_nr = parsePin(userBtnInputRef.current!.value, MAX_USER_BTN_NUM);
 
       console.log("Setting Userbutton Pin: " + pin_nr);
 
-      if (pin_nr >= 0 && pin_nr <= MAX_USER_BTN_NUM) {
+      if (pin_nr !== null) {
           userBtnNr.current = pin_nr;
           sendTxtCmd("userButtonPin");
           setAlHeader("User Button Pin set!");
@@ -1817,17 +1830,15 @@ const Tab2: React.FC = () => {
     // set the temperature offset 
   const setTempOffset = () => {
     if (temp_offset_ref.current !== null && temp_offset_ref.current !== undefined && temp_ow_offset_ref.current !== null && temp_ow_offset_ref.current !== undefined) {
-      const temp_offset_ = temp_offset_ref.current.value!.toString();
-      const temp_offset_ow_ = temp_ow_offset_ref.current.value!.toString();
-      // check if the offset is a number
-      const temp_offset_nr = +temp_offset_;
-      const temp_offset_ow_nr = +temp_offset_ow_;
+      // check if the offset is a number: empty is none, a decimal comma is fine (as in the INA226 fields)
+      const temp_offset_nr = toNum((temp_offset_ref.current.value ?? "").toString());
+      const temp_offset_ow_nr = toNum((temp_ow_offset_ref.current.value ?? "").toString());
       if (!isNaN(temp_offset_nr) && !isNaN(temp_offset_ow_nr)) {
         console.log("Setting Temperature Offset: " + temp_offset_nr + " and Onewire Offset: " + temp_offset_ow_nr);
         // check if the offset is in range -50 to 50
         if (temp_offset_nr >= -50 && temp_offset_nr <= 50 && temp_offset_ow_nr >= -50 && temp_offset_ow_nr <= 50) {
           // set the offsets
-          temp_offset_str.current = "--tempoff in " + temp_offset_ + " --tempoff out " + temp_offset_ow_;
+          temp_offset_str.current = "--tempoff in " + temp_offset_nr + " --tempoff out " + temp_offset_ow_nr;
           sendTxtCmd("setTempOffset");
           setAlHeader("Temperature Offset set!");
           setAlMsg("Setting saved to node!");
@@ -2045,6 +2056,23 @@ const Tab2: React.FC = () => {
     setShAlertCard(true);
   }
 
+  // anemometer calibration, same pattern as the pin: S1 answers if the node takes it, silence if it refuses
+  const setWindCal = () => {
+    const cal = parseWindCal(windCalText);
+    if (cal === null) {
+      setAlHeader("Wind calibration not set!");
+      setAlMsg("The calibration has to be a number from " + WIND_CAL_MIN + " to " + WIND_CAL_MAX + " km/h per Hz, at most 2 decimals.");
+      setShAlertCard(true);
+      return;
+    }
+    net_cmd_str.current = "--windcal " + cal;
+    sendTxtCmd("netCmd");
+    setWindCalText(fmtWindCal(sensorSettingsS1_s.WINDC));
+    setAlHeader("Wind calibration sent");
+    setAlMsg("The field shows the new calibration once the node has taken it over.");
+    setShAlertCard(true);
+  }
+
   // INA226: send one command, the node answers with its sensor settings (S1)
   const sendInaCmd = (cmd: string) => {
     ina_cmd_str.current = cmd;
@@ -2202,6 +2230,16 @@ const Tab2: React.FC = () => {
     setShAlertCard(true);
   }
 
+  // position precision (--posprec). The node answers with no register, so the settings are asked for again
+  // with --nodeset: SN2 then shows the value the node really has
+  const setPosPrec = (value: number) => {
+    if (value === posPrecOption(nodeSettingsS1_s.POSPRE).value) return;
+    const cmd = posPrecCmd(value);
+    if (cmd === null) return;
+    sendNetCmd(cmd);
+    window.setTimeout(() => sendNetCmd("--nodeset"), 400);
+  }
+
   // Manual Position Settings ///////
   const setManualPos = () => {
     console.log("Setting Manual Position");
@@ -2216,17 +2254,17 @@ const Tab2: React.FC = () => {
       console.log("Manual Lon: " + lon_str);
       console.log("Manual Alt: " + alt_str);
 
-      // check if the lat and lon are valid numbers
+      // check if the lat and lon are valid numbers. Altitude: whole metres, empty = not set (-1)
       const lat_nr = +lat_str;
       const lon_nr = +lon_str;
-      const alt_nr = +alt_str;
+      const alt_nr = parseAltInput(alt_str);
 
-      if(!isNaN(lat_nr) && !isNaN(lon_nr) && !isNaN(alt_nr)){
+      if(lat_str.trim() !== "" && lon_str.trim() !== "" && !isNaN(lat_nr) && !isNaN(lon_nr) && alt_nr !== null){
         // check if the lat and lon are in valid range
-        if(lat_nr >= -90 && lat_nr <= 90 && lon_nr >= -180 && lon_nr <= 180 && alt_nr >= 0){
+        if(lat_nr >= -90 && lat_nr <= 90 && lon_nr >= -180 && lon_nr <= 180){
           // all values are valid
           console.log("Manual Position is valid");
-          const cmd_str = "--setlat " + lat_str + " --setlon " + lon_str + " --setalt " + alt_str;
+          const cmd_str = "--setlat " + lat_str + " --setlon " + lon_str + " --setalt " + alt_nr;
           console.log("Manual Position CMD: " + cmd_str);
           manual_pos_cmd.current = cmd_str;
           sendTxtCmd("setManualPos");
@@ -2236,13 +2274,13 @@ const Tab2: React.FC = () => {
         } else {
           console.log("Manual Position not valid!");
           setAlHeader("Manual Position not valid!");
-          setAlMsg("Please enter a valid Latitude (-90 to 90), Longitude (-180 to 180) and Altitude (>=0)!");
+          setAlMsg("Please enter a valid Latitude (-90 to 90) and Longitude (-180 to 180)!");
           setShAlertCard(true);
         }
       } else {
         console.log("Manual Position not valid!");
         setAlHeader("Manual Position not valid!");
-        setAlMsg("Please enter a valid Latitude, Longitude and Altitude!");
+        setAlMsg("Please enter a valid Latitude and Longitude, and an Altitude in whole metres from " + ALT_MIN + " to " + ALT_MAX + " (empty = not set)!");
         setShAlertCard(true);
       }
 
@@ -3003,7 +3041,24 @@ const Tab2: React.FC = () => {
           </div>
 
 
-          <div>
+          {/*Position and GPS: GPS + TRACK toggles, phone GPS, manual location, precision, send / info*/}
+          <div className='mc-fold'>
+            <div className='mc-fold-head' onClick={() => setShPosGps(!shPosGps)}>
+              <div className="mc-icon"><IonIcon icon={navigateOutline} /></div>
+              <div className="mc-card-title">Position and GPS</div>
+              <IonIcon className="mc-fold-chev" icon={shPosGps ? chevronDown : chevronForward} />
+            </div>
+            {shPosGps && <>
+          <div className='mc-card'>
+            <IonItem>
+              <IonToggle enableOnOffLabels={true} checked={config_s.gps_on} onIonChange={(ev) => { if (ev.detail.checked !== config_s.gps_on) sendTxtCmd("gps"); }}>GPS</IonToggle>
+            </IonItem>
+            <IonItem>
+              <IonToggle enableOnOffLabels={true} checked={config_s.track_on} onIonChange={(ev) => { if (ev.detail.checked !== config_s.track_on) sendTxtCmd("track"); }}>TRACK Mode</IonToggle>
+            </IonItem>
+          </div>
+
+          <div style={{ marginTop: 12, marginBottom: 12 }}>
             <IonButton className="mc-action" expand="block" fill='outline' slot='start' onClick={() => setCurrentPosGPS()}>Set Location - Phone GPS</IonButton>
           </div>
 
@@ -3031,12 +3086,47 @@ const Tab2: React.FC = () => {
                     <IonItem>
                       <IonInput value={ownPosData.LON} ref={manual_lon_ref} label='Set Longitude' labelPlacement="floating" type='text' maxlength={11} inputmode="text"></IonInput>
                     </IonItem>
-                <div className="mc-field-label">Altitude (m)</div>
+                <div className="mc-field-label">Altitude (m, {ALT_MIN} - {ALT_MAX}, empty = not set)</div>
                     <IonItem>
-                      <IonInput value={ownPosData.ALT} ref={manual_alt_ref} label='Set Altitude' labelPlacement="floating" type='text' maxlength={6} inputmode="text"></IonInput>
+                      <IonInput value={altFieldText(ownPosData.ALT)} ref={manual_alt_ref} label='Set Altitude' labelPlacement="floating" type='text' maxlength={6} inputmode="text"></IonInput>
                     </IonItem>
               </div>
             }
+          </div>
+
+          {nodeSettingsS1_s.POSPRE !== undefined && <div className='mc-fold' style={{ marginTop: 12 }}>
+            <div className='mc-fold-head' onClick={() => setShPosPrec(!shPosPrec)}>
+              <div className="mc-icon"><IonIcon icon={locationOutline} /></div>
+              <div className="mc-card-title">Position Precision</div>
+              <IonIcon className="mc-fold-chev" icon={shPosPrec ? chevronDown : chevronForward} />
+            </div>
+            {shPosPrec &&
+              <div className='mc-card'>
+                <div className="mc-field-label">The node rounds its own position before sending it (LoRa beacon, track, APRS-IS weather).</div>
+                <IonItem>
+                  <IonSelect value={posPrecOption(nodeSettingsS1_s.POSPRE).value} interface="action-sheet" interfaceOptions={customActionSheetOptions} label="Rounding" onIonChange={(ev) => setPosPrec(+ev.detail.value)}>
+                    {POSPRE_OPTIONS.map((o) => (
+                      <IonSelectOption key={o.value} value={o.value}>{o.label}</IonSelectOption>
+                    ))}
+                  </IonSelect>
+                </IonItem>
+              </div>
+            }
+          </div>}
+
+          <div className='settings_btns' style={{ marginTop: 20 }}>
+            <div className='settings_btns_l'>
+              <div>
+                <IonButton expand="block" fill='outline' slot='start' onClick={handleSendPos}>Send POS</IonButton>
+              </div>
+            </div>
+            <div className='settings_btns_r'>
+              <div>
+                <IonButton expand="block" fill='outline' slot='start' onClick={() => sendTxtCmd("posdebug")}>POS-Info</IonButton>
+              </div>
+            </div>
+          </div>
+            </>}
           </div>
 
           <div className='mc-fold'>
@@ -3193,26 +3283,6 @@ const Tab2: React.FC = () => {
                     <IonButton expand="block" fill={wifiSettings_s.AP ? 'solid' : 'outline'} slot='start' onClick={() => sendTxtCmd("wifi_ap")}>Wifi AP</IonButton>
                   </div>
 
-                </div>
-              </div>
-
-              <div className="mc-section-title">GPS - Position</div>
-              <div className='settings_btns'>
-                <div className='settings_btns_l'>
-                  <div >
-                    <IonButton expand="block" fill={config_s.gps_on ? 'solid' : 'outline'} slot='start' onClick={() => sendTxtCmd("gps")}>GPS</IonButton>
-                  </div>
-                  <div >
-                    <IonButton expand="block" fill={config_s.track_on ? 'solid' : 'outline'} slot='start' onClick={() => sendTxtCmd("track")}>TRACK</IonButton>
-                  </div>
-                </div>
-                <div className='settings_btns_r'>
-                  <div>
-                    <IonButton expand="block" fill='outline' slot='start' onClick={handleSendPos}>Send POS</IonButton>
-                  </div>
-                  <div>
-                    <IonButton expand="block" fill='outline' slot='start' onClick={() => sendTxtCmd("posdebug")}>POS-Info</IonButton>
-                  </div>
                 </div>
               </div>
 
@@ -3459,7 +3529,7 @@ const Tab2: React.FC = () => {
             {shTempOffset &&
               <div className='mc-card'>
                 <div className="mc-card-head mc-split">
-                  <div className="mc-title"><span className="mc-card-title">BME/BMP Offset</span></div>
+                  <div className="mc-title"><span className="mc-card-title">BME/BMP Offset (°C)</span></div>
                   <div>
                     <IonButton size="small" fill="outline" color='success' onClick={() => setTempOffset()}>
                       <IonIcon icon={checkmarkCircle} ></IonIcon>
@@ -3469,7 +3539,7 @@ const Tab2: React.FC = () => {
                 <IonItem>
                   <IonInput value={wxData_s.TOFFI} ref={temp_offset_ref} label='Set BME/BMP Offset' labelPlacement="floating" type='text' maxlength={5} inputmode="text"></IonInput>
                 </IonItem>
-                <div className="mc-field-label">Onewire Offset</div>
+                <div className="mc-field-label">Onewire Offset (°C)</div>
                     <IonItem>
                       <IonInput value={wxData_s.TOFFO} ref={temp_ow_offset_ref} label='Set Onewire Offset' labelPlacement="floating" type='text' maxlength={5} inputmode="text"></IonInput>
                     </IonItem>
@@ -3488,6 +3558,16 @@ const Tab2: React.FC = () => {
             {shIna &&
               <div className='mc-card'>
                 <div className="mc-field-label">{sensorSettingsS1_s["226F"] ? "INA226 found on the I2C bus, it is active." : "No INA226 found on the I2C bus. The node detects it at start-up."}</div>
+
+                {sensorSettingsS1_s["226TX"] !== undefined && <>
+                  <div className="mc-card-head" style={{ marginTop: 20 }}>
+                    <div className="mc-title"><span className="mc-card-title">Send in Position Beacon</span></div>
+                  </div>
+                  <IonItem>
+                    <IonToggle enableOnOffLabels={true} checked={sensorSettingsS1_s["226TX"]} onIonChange={(ev) => { if (ev.detail.checked !== sensorSettingsS1_s["226TX"]) sendInaCmd("--ina226 tx " + (ev.detail.checked ? "on" : "off")); }}>INA226 values</IonToggle>
+                  </IonItem>
+                  <div className="mc-field-label">Off: the beacon carries the weather values instead of the INA226 values.</div>
+                </>}
 
                 <div className="mc-card-head mc-split" style={{ marginTop: 20 }}>
                   <div className="mc-title"><span className="mc-card-title">Measurement</span></div>
@@ -3553,6 +3633,20 @@ const Tab2: React.FC = () => {
                   <IonItem>
                     <IonInput value={windPinText} onIonInput={(ev) => setWindPinText((ev.detail.value ?? "").toString())} label='Set Wind Pin' labelPlacement="floating" type='text' maxlength={2} inputmode="numeric"></IonInput>
                   </IonItem>
+                  {sensorSettingsS1_s.WINDC !== undefined && <>
+                    <div className="mc-card-head mc-split" style={{ marginTop: 20 }}>
+                      <div className="mc-title"><span className="mc-card-title">Calibration (km/h per Hz)</span></div>
+                      <div>
+                        <IonButton size="small" fill="outline" color='success' onClick={() => setWindCal()}>
+                          <IonIcon icon={checkmarkCircle} ></IonIcon>
+                        </IonButton>
+                      </div>
+                    </div>
+                    <div className="mc-field-label">{WIND_CAL_MIN} - {WIND_CAL_MAX}, default 2.4</div>
+                    <IonItem>
+                      <IonInput value={windCalText} onIonInput={(ev) => setWindCalText((ev.detail.value ?? "").toString())} label='Set Wind Calibration' labelPlacement="floating" type='text' maxlength={6} inputmode="decimal"></IonInput>
+                    </IonItem>
+                  </>}
                 </>}
               </div>}
           </div>}
