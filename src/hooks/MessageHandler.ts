@@ -41,7 +41,7 @@ import WxDataStore from '../store/WxData';
 import ScanI2CStore from '../store/ScanI2CStore';
 import SensorSettingsStore from '../store/SensorSettings';
 import { useRef } from 'react';
-import { PosType, MsgType, ConfType, MheardType, MH_NA, SensorSettings, WxData, GpsData, WifiSettings, InfoData, InfoDataS1, InfoDataS2, NodeSettings, AprsSettings, Mheard, SensorSettingsS1, WifiSettings2 } from '../utils/AppInterfaces';
+import { PosType, MsgType, ConfType, MheardType, MH_NA, SensorSettings, WxData, GpsData, WifiSettings, InfoData, InfoDataS1, InfoDataS2, NodeSettings, NodeSettingsS1, NodeSettingsS2, AprsSettings, Mheard, SensorSettingsS1, WifiSettings2 } from '../utils/AppInterfaces';
 import ConfigObject from '../utils/ConfigObject';
 import DatabaseService from '../DBservices/DataBaseService';
 import NodeInfoStore from '../store/NodeInfoStore';
