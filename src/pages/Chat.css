@@ -135,6 +135,18 @@ ion-textarea.customTextAreaInput{
 
 }
 
+#chkIcon.ack-unconfirmed {
+    color: #f0a04b;
+}
+
+.ack-call {
+    float: right;
+    font-size: 0.7em;
+    color: #9fd6fd;
+    margin-right: 4px;
+    line-height: 1.2;
+}
+
 .sendTextContent {
     height: 100%;
 }

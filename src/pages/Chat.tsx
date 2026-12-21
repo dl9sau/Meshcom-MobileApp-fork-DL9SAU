@@ -9,7 +9,8 @@ import { getConfigStore, getDevID, getMsgStore, getPlatformStore } from '../stor
 import MsgStore from '../store/MsgStore';
 import { computeGlobeState, GlobeState } from '../utils/GlobeState';
 import ConfigStore from '../store/ConfStore';
-import { checkmark, cloudDoneOutline, cloudOutline, caretForwardCircle, settings, arrowDown, searchOutline} from 'ionicons/icons';
+import { checkmark, cloudDoneOutline, cloudOutline, caretForwardCircle, settings, arrowDown, searchOutline, alertCircleOutline } from 'ionicons/icons';
+import { displayAckState } from '../utils/PnRetry';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import PlatformStore from '../store/PlatformStore';
 import { Keyboard } from '@capacitor/keyboard';
@@ -2132,17 +2133,24 @@ const Tab3: React.FC = () => {
                   </div>
                   <div className='chkIcon'>
 
-                    {msg.fromCall === config_s.callSign ? <>
-                      {msg.ack === 0 ? <>
-                        <IonIcon icon={checkmark} id="chkIcon" size='small' slot='end' />
-                      </> : <></>}
-                      {msg.ack === 1 ? <>
-                        <IonIcon icon={cloudOutline} id="chkIcon" size='small' slot='end' />
-                      </> : <></>}
-                      {msg.ack === 2 ? <>
-                        <IonIcon icon={cloudDoneOutline} id="chkIcon" size='small' slot='end' />
-                      </> : <></>}
-                    </> : <></>}
+                    {msg.fromCall === config_s.callSign ? (() => {
+                      const ackState = displayAckState(msg, config_s.callSign, Date.now());
+                      return <>
+                        {ackState === "sent" ? <>
+                          <IonIcon icon={checkmark} id="chkIcon" size='small' slot='end' />
+                        </> : <></>}
+                        {ackState === "heard" ? <>
+                          <IonIcon icon={cloudOutline} id="chkIcon" size='small' slot='end' />
+                        </> : <></>}
+                        {ackState === "acked" ? <>
+                          <IonIcon icon={cloudDoneOutline} id="chkIcon" size='small' slot='end' />
+                        </> : <></>}
+                        {ackState === "unconfirmed" ? <>
+                          <IonIcon icon={alertCircleOutline} id="chkIcon" className="ack-unconfirmed" size='small' slot='end' />
+                        </> : <></>}
+                        {msg.ackCall ? <span className="ack-call">{msg.ackCall}</span> : <></>}
+                      </>;
+                    })() : <></>}
                   </div>
                 </div>
 
