@@ -40,6 +40,11 @@ changes of this fork relative to upstream. The in-app version shows
 - Node config JSONs (G/W/I/IS1/IS2/SE/S1/SW/S2/SN/SN1/SA) get store defaults for
   missing/null/wrong-typed fields, and bad JSON no longer takes down a page
   (per-tab error boundary). MH/SN2/AL keep their own (fork-compatible) handling.
+- **ACK revalidation against msgNr wrap:** an ACK now marks only the newest own
+  message with that number, and only if it was received within the last hour.
+  Old rows that reuse the number after a 1024-message counter wrap are no longer
+  silently "acked". Optional ACK attribution (`ackCall`) from newer firmware is
+  stored and, once set, never cleared.
 - In-app version: `4.31-DL9SAU-g<hash>`.
 
 ### Features

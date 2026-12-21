@@ -80,7 +80,8 @@ class DatabaseService {
                         gw INTEGER DEFAULT 0,
                         gwState TEXT,
                         resends INTEGER DEFAULT 0,
-                        resendTime TEXT
+                        resendTime TEXT,
+                        ackCall TEXT DEFAULT ''
                     )
                 `).catch((err) => {
                     LogS.log(1, 'Error creating TextMessages table:' + err);
@@ -119,6 +120,14 @@ class DatabaseService {
                     LogS.log(1, 'Checking/adding resends, resendTime in TextMessages table:' + err);
                     await DatabaseService.db?.execute(`ALTER TABLE TextMessages ADD COLUMN resends INTEGER DEFAULT 0;`);
                     await DatabaseService.db?.execute(`ALTER TABLE TextMessages ADD COLUMN resendTime TEXT;`);
+                });
+            }
+
+            // check if we have the ackCall column (callsign that sent the ack, fw 4.41a+)
+            if (DatabaseService.db) {
+                await DatabaseService.db.query(`SELECT ackCall FROM TextMessages;`).catch(async (err) => {
+                    LogS.log(1, 'Checking/adding ackCall in TextMessages table:' + err);
+                    await DatabaseService.db?.execute(`ALTER TABLE TextMessages ADD COLUMN ackCall TEXT DEFAULT '';`);
                 });
             }
 
@@ -484,51 +493,68 @@ class DatabaseService {
         return arr;
     }
 
+    // Only an own message that is still fresh may be acked. msg_id/NR wraps after 1024
+    // messages, so an old row with the same number must never be revalidated by a current ACK.
+    // 1 h is generous enough for retries/partial sends but far below a wrap cycle.
+    static ACK_FRESH_WINDOW = 60 * 60 * 1000;
+
     // Acknowledge Text Message
-    static async ackTxtMsg(msgNr: number, ack_type: number) {
+    static async ackTxtMsg(msgNr: number, ack_type: number, ack_call: string = '') {
         if (DatabaseService.db) {
             console.log('DB Acknowledging text message:' + msgNr);
             try {
-                // get message(s) with msgNr
-                const res = await DatabaseService.db.query(`SELECT * FROM TextMessages WHERE msgNr = ${msgNr}`);
-                if (res.values) {
-                    if(res.values.length > 1) {
-                        LogS.log(1, 'More than one message with the same msgNr!');
-                    }
-                    for (let i = 0; i < res.values.length; i++) {
-                        const msg: MsgType = res.values[i];
-                        if (msg.ack !== 2) {
-                            console.log("Setting Ack for MSGID: " + msgNr);
-                            console.log("Ack Type: " + ack_type);
-                            console.log("Ack Msg Nr. in DB: " + msg.msgNr);
+                // only the newest OWN message with this number, and only if received recently.
+                // The node reports the original msg_id even when a PN retry copy was acked.
+                const ownCall = (ConfigObject.getConf().CALL || '').trim().toUpperCase();
+                if (ownCall === '') {
+                    LogS.log(1, 'ACK without a configured own call - not applying it');
+                    return;
+                }
+                const minTimestamp = Date.now() - DatabaseService.ACK_FRESH_WINDOW;
+                const res = await DatabaseService.db.query(
+                    `SELECT * FROM TextMessages WHERE msgNr = ? AND UPPER(fromCall) = UPPER(?) AND timestamp >= ? ORDER BY timestamp DESC LIMIT 1`,
+                    [msgNr, ownCall, minTimestamp]
+                );
+                if (res.values && res.values.length > 0) {
+                    const msg: MsgType & { id: number } = res.values[0];
+                    if (msg.ack !== 2) {
+                        console.log("Setting Ack for MSGID: " + msgNr);
+                        console.log("Ack Type: " + ack_type);
+                        console.log("Ack Msg Nr. in DB: " + msg.msgNr);
 
-                            if (ack_type === 0x01) {
-                                // msg came from GW
-                                msg.ack = 2;
-                            }
-                            if (ack_type === 0x00) {
-                                // msg came from another node 
-                                msg.ack = 1;
-                            }
-                            if (ack_type === 0x02) {
-                                // msg came from DM Node. Should 0 and 1 instead of 0 and 2
-                                msg.ack = 2;
-                            }
-
-                            // update in DB
-                            const query_str = `UPDATE TextMessages SET ack = ${msg.ack} WHERE msgNr = ${msgNr}`;
-                            const ret = await DatabaseService.db.execute(query_str);
-                            console.log('DB ackTxtMsg ret:', ret.changes);
-                            // read back all messages
-                            const txtMsgs = await DatabaseService.getTextMessages();
-                            const escTxtMsgs = DatabaseService.escapeQuotesInArr(txtMsgs);
-                            //console.log("Last Message in DB:", escTxtMsgs[escTxtMsgs.length - 1]);
-                            if (txtMsgs.length > 0) {
-                                //apply filters, updates the store then
-                                DatabaseService.applyFilters(escTxtMsgs);
-                            }
+                        if (ack_type === 0x01) {
+                            // msg came from GW
+                            msg.ack = 2;
                         }
+                        if (ack_type === 0x00) {
+                            // msg came from another node
+                            msg.ack = 1;
+                        }
+                        if (ack_type === 0x02) {
+                            // msg came from DM Node. Should 0 and 1 instead of 0 and 2
+                            msg.ack = 2;
+                        }
+
+                        // attribution is optional; never clear one we already have
+                        const ackCall = ack_call || msg.ackCall || '';
+
+                        // update THIS row by id - updating by msgNr would hit older rows
+                        // that happen to reuse the number after a wrap
+                        const query_str = `UPDATE TextMessages SET ack = ?, ackCall = ? WHERE id = ?`;
+                        const ret = await DatabaseService.db.run(query_str, [msg.ack, ackCall, msg.id]);
+                        console.log('DB ackTxtMsg ret:', ret.changes?.values ?? ret.changes);
+                        // read back all messages
+                        const txtMsgs = await DatabaseService.getTextMessages();
+                        const escTxtMsgs = DatabaseService.escapeQuotesInArr(txtMsgs);
+                        if (txtMsgs.length > 0) {
+                            //apply filters, updates the store then
+                            DatabaseService.applyFilters(escTxtMsgs);
+                        }
+                    } else {
+                        console.log('DB ackTxtMsg: already acknowledged by gateway, keeping ack=2');
                     }
+                } else {
+                    console.log('DB ackTxtMsg: no fresh own message for msgNr ' + msgNr + ' - ignoring stale/wrapped ACK');
                 }
             } catch (error) {
                 LogS.log(1, 'Error acknowledging text message:' + error);

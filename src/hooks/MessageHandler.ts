@@ -1111,13 +1111,30 @@ export function useMSG() {
                 // acknowledge from node for txtmsg - sends back msgID
                 // we have two ack states. 1 -> ack from node | 2 -> ack from gateway
                 if (msg_type === 0x41){
-                    console.log("Txt Msg Acknowledge from node");
+                    console.log("Txt Msg Acknowledge from node, frame len: " + msg_len);
 
                     const ack_state = msg.getUint8(6);
                     console.log("Ack State: " + ack_state);
-                    
+
+                    // optional attribution (fw 4.41a+): byte 7 = length of the acking
+                    // callsign, bytes 8.. = call. Old frames stop after byte 6.
+                    let ack_call = "";
+                    if (msg_len > 7) {
+                        const ack_call_len = msg.getUint8(7);
+                        if (ack_call_len > 0 && msg_len >= 8 + ack_call_len) {
+                            const ack_call_arr: number[] = [];
+                            for (let i = 0; i < ack_call_len; i++) {
+                                ack_call_arr[i] = msg.getUint8(8 + i);
+                            }
+                            ack_call = convBARRtoStr(ack_call_arr);
+                            console.log("Ack Call decoded: " + ack_call);
+                        } else if (ack_call_len > 0) {
+                            LogS.log(1, `Ack frame too short for claimed call length: msg_len=${msg_len}, ack_call_len=${ack_call_len}`);
+                        }
+                    }
+
                     // Handle Acknowledge of Text Msg
-                    DatabaseService.ackTxtMsg(msgID, ack_state);
+                    DatabaseService.ackTxtMsg(msgID, ack_state, ack_call);
                     // ... and count it for MY STATS, along the same two states the chat
                     // icons show. Every ACK the app sees belongs to one of our own messages:
                     // the firmware only forwards it when it matches our own transmission.

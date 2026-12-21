@@ -1093,6 +1093,17 @@ PRs gehen gegen den **`dev`**-Branch, vorher auf den aktuellen Stand rebasen;
 
 ## Erledigt / einordnung (2026-12-21)
 
+- **msgNr-Wrap / ACK-Revalidierung — umgesetzt:** `ackTxtMsg` sucht jetzt nur noch
+  die **neueste eigene** Nachricht mit der msgNr und nur innerhalb von 1 h
+  (`ACK_FRESH_WINDOW`). Update per `id` statt per `msgNr`, damit ältere Zeilen mit
+  derselben Nummer (Zähler-Wrap nach 1024) nicht mit_markiert werden. `ack !== 2`
+  bleibt als Endzustand (Gateway-ACK wird nicht zurückgestuft). Optionaler
+  `ackCall` aus dem 0x41-Frame wird gespeichert und nie wieder gelöscht.
+  **Bewusst nicht angefasst:** die Exact-Match-Dedup in `writeTxtMsg` (gleiche
+  msgNr + Call + Text) bleibt ohne Zeitfenster — wie Upstream. Ein Zeitfenster
+  würde echte BLE-Retries nach >1 h als neue Nachricht einfügen; das ist schlimmer
+  als ein verworfenes Duplikat. Die Resend-Collapse (10 min) fängt kurze Retries.
+
 - **AL (AppLink):** Status-Antwort (`TYP:"AL"`) wird geparst und im Wifi-Store
   (`alStatus`, `wifiSettings.AL/ALPW`) abgelegt. Bewusst **kein** LAN-Transport/
   `-UI` portiert — der Fork hat keinen `transport/`-Pfad dafür; die Felder sind

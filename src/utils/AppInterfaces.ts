@@ -10,6 +10,9 @@ export interface MsgType {
     msgTXT:string,
     via:string,
     ack:number,
+    // callsign that acknowledged this message (fw 4.41a+ attribution in the 0x41 frame).
+    // Optional: older firmware / frames do not carry it. Once set it is never cleared again.
+    ackCall?:string,
     isDM:number,
     isGrpMsg:number,
     grpNum:number,
