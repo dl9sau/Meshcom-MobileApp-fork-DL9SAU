@@ -1121,6 +1121,12 @@ PRs gehen gegen den **`dev`**-Branch, vorher auf den aktuellen Stand rebasen;
   Globe/Stats/NodeRuntime, DB-Persistenz. `npm run build` (tsc+vite) grün; der
   AprsParser-Vitest läuft lokal wegen bestehendem jest-dom-Setup-Problem nicht,
   CI baut nur.
-- **Nächste sinnvolle Upstream-Inkremente (klein, selektiv):** `BleTextFrame`-Fix
-  (Längen-/Wrap-Schutz, aber Fork splittet schon bei 150 B), danach `MheardMap`
-  (+ neue MH-Felder/DB-Schema) nur mit Vorsicht wegen Fork-Mheard/Stats/RelayCount.
+- **BleTextFrame-Guard:** Text/Command-Frames werden über einen kleinen Builder
+  gebaut; zu große Payloads (>250 B, nRF52-RX-Limit) werden verworfen statt die
+  Längen-Byte zu wrappen. Fork-Chat-Split bleibt unverändert.
+- **MheardMap / neue MH-Felder:** MH-Frames werden über `MheardMap` gemappt
+  (Defaults für fehlende Werte, inkl. HM/GW/ROLE/EX/NB; Fork behält AGE/VIA).
+  DB-Migration legt die neuen Mheard-Spalten an und persistiert sie; Heard-Liste
+  zeigt zusätzlich „Heard me“/Gateway/Role. Fork-Relay/Stats/NCNT-Logik bleibt.
+- **Nächste sinnvolle Upstream-Inkremente (selektiv):** weitere AprsParser-/MH-
+  Felder nur bei echtem Nutzen; keine großen UI-Umbauten (G1).
