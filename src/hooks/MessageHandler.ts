@@ -40,6 +40,7 @@ import { stripPnSuffix } from "../utils/PnRetry";
 import { parsePositionPayload } from "../utils/AprsParser";
 import { parseAlJson } from '../transport/applink/AppLinkStatus';
 import { normalizeNodeJson } from '../utils/NodeJson';
+import { mapMheard } from '../utils/MheardMap';
 import GpsDataStore from '../store/GpsData';
 import WxDataStore from '../store/WxData';
 //import AprsCmtStore from '../store/AprsCmtStore';
@@ -1471,25 +1472,10 @@ export function useMSG() {
                                     break;
                                 }
 
-                                // tolerate missing fields (older/newer firmware). DIST stays numeric (-1 when unknown).
-                                const mh_rssi = typeof mheard.RSSI === 'number' ? mheard.RSSI : MH_NA;
-                                const mh_snr = typeof mheard.SNR === 'number' ? mheard.SNR : MH_NA;
-                                const mh_dist_raw = typeof mheard.DIST === 'number' ? mheard.DIST : -1;
-                                const mh_pl = typeof mheard.PL === 'number' ? mheard.PL : 0;
-                                const mh_mesh = typeof mheard.MESH === 'number' ? mheard.MESH : 0;
-                                const mh_ncnt = typeof mheard.NCNT === 'number' ? mheard.NCNT : 0;
-                                const mh_hm = typeof mheard.HM === 'number' ? mheard.HM : MH_NA;
-                                const mh_gw = typeof mheard.GW === 'number' ? mheard.GW : 0;
-                                const mh_role = typeof mheard.ROLE === 'string' ? mheard.ROLE : "";
-                                const mh_ex = typeof mheard.EX === 'number' ? mheard.EX : 0;
-                                const mh_nb = typeof mheard.NB === 'number' ? mheard.NB : 0;
-                                const mh_age = typeof mheard.AGE === 'number' ? mheard.AGE : undefined;
-                                const mh_via = typeof mheard.VIA === 'number' ? mheard.VIA : undefined;
-
                                 // D1b: same self-reported neighbour count, second source
                                 // (the Mheard list our own node keeps about this station)
-                                if (mh_ncnt > 0)
-                                    GatewayInference.noteAdvertised(mheard.CALL, mh_ncnt, now_timestamp);
+                                if (typeof mheard.NCNT === 'number' && mheard.NCNT > 0)
+                                    GatewayInference.noteAdvertised(mheard.CALL, mheard.NCNT, now_timestamp);
 
                                 // D3: HEY is the one beacon with a FIXED interval (15 min),
                                 // which is what makes it the clean link measure - see
@@ -1512,27 +1498,13 @@ export function useMSG() {
                                             mheard.PL, node_call_ref.current);
                                 }
 
-                                const new_mheard:MheardType = {
-                                    mh_timestamp:now_timestamp,
-                                    mh_nodecall:node_call_ref.current,
-                                    mh_callSign:mheard.CALL,
-                                    mh_date:mheard.DATE ?? "",
-                                    mh_time:mheard.TIME ?? "",
-                                    mh_rssi:mh_rssi,
-                                    mh_snr:mh_snr,
-                                    mh_hw:hwtable[mheard.HW] ?? "",
-                                    mh_distance:+mh_dist_raw.toFixed(2),
-                                    mh_pl:mh_pl,
-                                    mh_mesh:mh_mesh,
-                                    mh_ncnt:mh_ncnt,
-                                    mh_hm:mh_hm,
-                                    mh_gw:mh_gw,
-                                    mh_role:mh_role,
-                                    mh_ex:mh_ex,
-                                    mh_nb:mh_nb,
-                                    mh_age:mh_age,
-                                    mh_via:mh_via
-                                }
+                                // Upstream-style field mapping (defaults for missing/wrong values).
+                                // Fork keeps the extra local fields (age/via) and runtime logic above.
+                                const new_mheard: MheardType = {
+                                    ...mapMheard(mheard, node_call_ref.current, now_timestamp, hwtable[mheard.HW] ?? ""),
+                                    mh_age: typeof mheard.AGE === 'number' ? mheard.AGE : undefined,
+                                    mh_via: typeof mheard.VIA === 'number' ? mheard.VIA : undefined
+                                };
 
                                 return (new_mheard);
                             }

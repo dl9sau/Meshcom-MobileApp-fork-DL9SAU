@@ -275,9 +275,27 @@ class DatabaseService {
                     mh_pl INTEGER,
                     mh_mesh INTEGER,
                     mh_ncnt INTEGER,
+                    mh_hm INTEGER DEFAULT -999,
+                    mh_gw INTEGER DEFAULT 0,
+                    mh_role TEXT DEFAULT '',
+                    mh_ex INTEGER DEFAULT 0,
+                    mh_nb INTEGER DEFAULT 0,
+                    mh_age INTEGER,
+                    mh_via INTEGER,
                     UNIQUE(mh_nodecall, mh_callSign)
                 );`).catch((err) => {
                     LogS.log(1, 'Error creating Mheard table:' + err);
+                });
+                // guarded migration for newer MH fields (GW/ROLE/EX/NB/HM/AGE/VIA)
+                await DatabaseService.db.query(`SELECT mh_gw FROM Mheard;`).catch(async (err) => {
+                    LogS.log(1, 'Checking/adding new Mheard columns:' + err);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_gw INTEGER DEFAULT 0;`);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_role TEXT DEFAULT '';`);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_ex INTEGER DEFAULT 0;`);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_nb INTEGER DEFAULT 0;`);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_hm INTEGER DEFAULT -999;`);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_age INTEGER;`);
+                    await DatabaseService.db?.execute(`ALTER TABLE Mheard ADD COLUMN mh_via INTEGER;`);
                 });
                 // seed the in-memory Mheard store from the DB
                 await DatabaseService.loadMheards();
@@ -1209,8 +1227,8 @@ class DatabaseService {
     static async writeMheard(mh: MheardType) {
         try {
             if (!DatabaseService.db) return;
-            const q = `INSERT OR REPLACE INTO Mheard (mh_timestamp, mh_nodecall, mh_callSign, mh_date, mh_time, mh_rssi, mh_snr, mh_hw, mh_distance, mh_pl, mh_mesh, mh_ncnt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`;
-            const v = [mh.mh_timestamp, mh.mh_nodecall, mh.mh_callSign, mh.mh_date, mh.mh_time, mh.mh_rssi, mh.mh_snr, mh.mh_hw, mh.mh_distance, mh.mh_pl, mh.mh_mesh, mh.mh_ncnt];
+            const q = `INSERT OR REPLACE INTO Mheard (mh_timestamp, mh_nodecall, mh_callSign, mh_date, mh_time, mh_rssi, mh_snr, mh_hw, mh_distance, mh_pl, mh_mesh, mh_ncnt, mh_hm, mh_gw, mh_role, mh_ex, mh_nb, mh_age, mh_via) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+            const v = [mh.mh_timestamp, mh.mh_nodecall, mh.mh_callSign, mh.mh_date, mh.mh_time, mh.mh_rssi, mh.mh_snr, mh.mh_hw, mh.mh_distance, mh.mh_pl, mh.mh_mesh, mh.mh_ncnt, mh.mh_hm ?? -999, mh.mh_gw ?? 0, mh.mh_role ?? '', mh.mh_ex ?? 0, mh.mh_nb ?? 0, mh.mh_age ?? null, mh.mh_via ?? null];
             await DatabaseService.db.run(q, v);
         } catch (err) {
             LogS.log(1, 'Error writing Mheard:' + err);

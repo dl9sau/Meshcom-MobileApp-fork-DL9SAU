@@ -145,6 +145,9 @@ const Mheard = () => {
                                                     </div>
                                                     {hey ? <div className='rowcont'><div>#hey:</div><div className='value'>{hey}</div></div> : <></>}
                                                     {pr ? <div className='rowcont'><div>Pos rate:</div><div className='value'>{pr}</div></div> : <></>}
+                                                    {mhs.mh_hm !== undefined && mhs.mh_hm !== MH_NA ? <div className='rowcont'><div>Heard me:</div><div className='value'>{mhs.mh_hm} dB</div></div> : <></>}
+                                                    {mhs.mh_gw === 1 ? <div className='rowcont'><div>Gateway:</div><div className='value'>yes</div></div> : <></>}
+                                                    {mhs.mh_role ? <div className='rowcont'><div>Role:</div><div className='value'>{mhs.mh_role}</div></div> : <></>}
                                                     {/* booked talk groups (R= field), if the node reports any */}
                                                     {groups ?
                                                         <div className='rowcont'>
