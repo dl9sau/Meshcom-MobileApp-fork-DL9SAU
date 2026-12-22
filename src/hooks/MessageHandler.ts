@@ -35,6 +35,9 @@ import {hwtable} from '../store/HwTable';
 import {modtable} from '../store/ModTable';
 import { format, compareAsc, isAfter, fromUnixTime, isBefore } from "date-fns";
 import { stripPnSuffix } from "../utils/PnRetry";
+// Upstream APRS wire-format decoder (pure, testable). Only the position payload is
+// used here; the fork's VIA/route handling around it stays untouched.
+import { parsePositionPayload } from "../utils/AprsParser";
 import { parseAlJson } from '../transport/applink/AppLinkStatus';
 import { normalizeNodeJson } from '../utils/NodeJson';
 import GpsDataStore from '../store/GpsData';
@@ -775,275 +778,45 @@ export function useMSG() {
 
 
 
-                    // lat hat nur 4 stellen vor dem . bis 90 grad = ersten zwei Stellen deg
-                    // lon 5 stellen vor dem  . = ersten drei Stellen deg weil bis 180 grad beides mit leading zeros
-
-                    // APRS Format has a fixed length, get lat lon from MsgTxT Ex: 4814.23N/01618.97Eu
-
-                    const lat_lon_str = pos_text_.slice(0, 19);
-                    console.log("Lat/Lon String: " + lat_lon_str);
-
-                    // get W/E info and multiply longitude by -1 if W
-                    const long_dir = lat_lon_str.slice(17, 18);
-                    console.log("E/W Long Direction: " + long_dir);
-
-                    // get N/S info and multiply latitude by -1 if S
-                    const lat_dir = lat_lon_str.slice(7, 8);
-                    console.log("N/S Lat Direction: " + lat_dir);
-
-                    // get the rest of the string if there are telemetry data and comments
-                    // 4711.55N/01444.60E_MeshCom Zeltweg /B=089/A=002451 
-                    // 4814.23N/01618.97Eu/B=100/A=000787
-
-                    let telemetry_str = "";
-                    let str_split:string [] = [];
-                    let aprs_cmt = "";
-
-                    if (pos_text_.length > 19) {
-                        telemetry_str = pos_text_.slice(20, pos_text_.length);
-                        console.log("Telemetry String: " + telemetry_str);
-                        str_split = telemetry_str.split("/");
-
-                        // check if we have a comment and extract it
-                        if (pos_text_.charAt(19) !== '/' && pos_text_.charAt(19) !== ' ') {
-
-                            let char_index = 19
-
-                            for(let i=char_index; i<pos_text_.length; i++){
-                                if(pos_text_.charAt(i) === '/'){
-                                    char_index = i;
-                                    break;
-                                } else {
-                                    char_index = i;
-                                }
-                            }
-
-                            aprs_cmt = pos_text_.slice(19,char_index);
-                            console.log("APRS Comment: " + aprs_cmt);
-                        }
+                    // Upstream decoder: fixed-width APRS head (incl. overlay symbol
+                    // tables), signed lat/lon, comment and the /X= telemetry fields
+                    // in one pure, unit-tested module. The fork's VIA/route handling
+                    // above and the persistence below stay exactly as they were.
+                    const parsedPos = parsePositionPayload(pos_text_);
+                    if (!parsedPos) {
+                        LogS.log(1, "Discarding Pos Msg! APRS payload did not parse: " + pos_text_);
+                        break;
                     }
 
-                    // Process LAT / LON and convert to Degree with Decimals
-
-                    const splitSign = lat_lon_str.charAt(8);
-                    //console.log("Splitsign: " + splitSign);
-                    const latlon_arr = lat_lon_str.split(splitSign);
-                    
-                    let latitude = latlon_arr[0];
-                    //console.log("Lat Str: " + latitude);
-                    
-                    // separate degree, minutes and decimals of minutes
-                    // remove N/S from Lat at the end of str
-                    latitude = latitude.slice(0, latitude.length - 1);
-
-                    const lat_substr = latitude.split(".");
-                    const lat_substr_deg_len = lat_substr[0].length;
-                    //console.log("Lat Substr Len: " + lat_substr_deg_len);
-
-                    const lat_deg = lat_substr[0].slice(0,lat_substr_deg_len -2);
-                    //console.log("Lat Deg: " + lat_deg);
-
-                    const lat_min = lat_substr[0].slice(lat_substr_deg_len - 2,lat_substr_deg_len);
-                    //console.log("Lat Min: " + lat_min);
-
-                    const lat_min_dec = lat_substr[1].slice(0,lat_substr[1].length);
-                    //console.log("Lat Min Dec: " + lat_min_dec);
-
-                    // rearrange to min with decimals
-                    const minute_str = lat_min + "." + lat_min_dec;
-                    
-                    let minute_nr = +minute_str;
-                    
-                    // calculate degree with decimals
-                    minute_nr = minute_nr / 60;
-                    //console.log("Lat Minute Nr: " + minute_nr);
-                    let lat_degree_final = +lat_deg + minute_nr;
-
-                    // assemble longitude and calculate. Longitude
-                    let longitude = latlon_arr[1];
-                    // has fixed length
-                    longitude = longitude.slice(0, 8);
-                    //console.log("Longitude String: " + longitude);
-
-
-                    // separate degree, minutes and decimals of minutes
-                    const lon_substr = longitude.split(".");
-                    const lon_substr_deg_len = lon_substr[0].length;
-
-                    const lon_deg = lon_substr[0].slice(0,lon_substr_deg_len -2);
-
-                    //console.log("Lon Deg: " + lon_deg);
-
-                    const lon_min = lon_substr[0].slice(lon_substr_deg_len - 2,lon_substr_deg_len);
-                    //console.log("Lon Min: " + lon_min);
-
-                    const lon_min_dec = lon_substr[1].slice(0,lon_substr[1].length);
-                    //console.log("Lon Min Dec: " + lon_min_dec);
-
-                    // rearrange to min with decimals
-                    const lon_minute_str = lon_min + "." + lon_min_dec;
-                    //console.log("Lon Minute Str: " + lon_minute_str);
-                    let lon_minute_nr = +lon_minute_str;
-                    // calculate degree with decimals
-                    lon_minute_nr = lon_minute_nr / 60;
-                    //console.log("Lon Minute Nr: " + lon_minute_nr);
-                    let lon_degree_final = +lon_deg + lon_minute_nr;
-
-                    // assign correct sign if W/E direction
-                    if(long_dir === "W"){
-                        lon_degree_final = lon_degree_final * -1.0;
-                    }
-                    // assign correct sign if S/N direction
-                    if(lat_dir === "S"){
-                        lat_degree_final = lat_degree_final * -1.0;
-                    }
-
-
-                    // round to 5 decimals
-                    lat_degree_final = Math.round(lat_degree_final * 10000) / 10000;
-                    lon_degree_final = Math.round(lon_degree_final * 10000) / 10000;
+                    const lat_degree_final = parsedPos.lat;
+                    const lon_degree_final = parsedPos.lon;
+                    const aprs_cmt = parsedPos.comment;
 
                     // avoid 0.0 / 0.0 POS
-                    if(lat_degree_final === 0.0 && lon_degree_final === 0.0) break;
-                    
+                    if (lat_degree_final === 0.0 && lon_degree_final === 0.0) break;
 
                     console.log("Pos Msg Latitude: " + lat_degree_final);
                     console.log("Pos Msg Longitude: " + lon_degree_final);
 
-                    //check which additional info we got. 
-                    let alt_string = "0";
-                    let bat_str = "0";
-                    let alt_nr_meter = 0;   // 0 is a valid value !! TODO change that!
-                    let pressure_ = 0;
-                    let humidity_ = 0;
-                    let temperature_ = 999; // 0 would be a valid value!
-                    let qnh_ = 0;
-                    let temp_out_ = 999;
-                    let gas_res_ = 0;
-                    let co2_ = 0;
-                    let data_vers_ = 0;
-                    let alt_press_ = 0;  // currently F indicator is altitude from pressure but should be QFE, which is not ready implemented!
-                    let groups_str = "";  // booked talk groups from the R= field (see below)
-                    let ncnt_ = 0;        // neighbour count from the "N<number>" field (2nd source; max wins vs. mheard)
-                    //let qfe_ = 0;
-
-                    // NEW-POS: 099 ! xA4ED0019 05 0 1 OE1KFR-2>*!4814.35N/01619.05E#/A=000804/P=984.3/H=48.0/T=20.7/O=20.8/F=243/G=36.3/V=3 HW:10 MOD:03 FCS:146D FW:1D LH:0A
-                    
-                    if(str_split.length >= 1){
-
-                        console.log("Telemetry Data received!");
-
-                        //check what field has which info
-                        for(let i=0; i<str_split.length; i++){
-
-                            const fieldinfo = str_split[i].slice(0,2);
-                            console.log("Field Info: " + fieldinfo);
-                            const value_str = str_split[i].slice(2);
-                            console.log("Value: " + value_str);
-
-                            // neighbour count "N<number>" (no '=', upstream format e.g. "N5").
-                            // 2nd source next to the mheard NCNT; the larger value wins at
-                            // display time. Handled before the "X=" switch (different shape).
-                            if (str_split[i].startsWith("N") && str_split[i].length >= 2 && !isNaN(+str_split[i].slice(1))) {
-                                ncnt_ = +str_split[i].slice(1);
-                                console.log("Neighbour Count: " + ncnt_);
-                                continue;
-                            }
-
-                            switch (fieldinfo){
-
-                                case "A=": {
-                                    alt_nr_meter = convertAlt(value_str);
-                                    console.log("Altitude: " + alt_nr_meter);
-                                    break;
-                                }
-                                case "B=": {
-                                    // remove leading zeros
-                                    bat_str = value_str;
-                                    if (bat_str.startsWith("0")) {
-                                        bat_str = bat_str.slice(1);
-                                    }
-                                    if (bat_str.startsWith("0")) {
-                                        bat_str = bat_str.slice(1);
-                                    }
-                                    console.log("Battery: " + bat_str);
-                                    break;
-                                }
-                                case "P=": {
-
-                                    pressure_ = +value_str;
-                                    console.log("Pressure: " + pressure_);
-                                    break;
-                                }
-                                case "H=": {
-
-                                    humidity_ = +value_str;
-                                    console.log("Humidity: " + humidity_);
-                                    break;
-                                }
-                                case "T=": {
-
-                                    temperature_ = +value_str;
-                                    console.log("Temperature: " + temperature_);
-                                    break;
-                                }
-                                case "Q=": {
-
-                                    qnh_ = +value_str;
-                                    console.log("QNH: " + qnh_);
-                                    break;
-                                }
-                                case "O=": {
-
-                                    temp_out_ = +value_str;
-                                    console.log("Temp Out: " + temp_out_);
-                                    break;
-                                }
-                                case "G=": {
-
-                                    gas_res_ = +value_str;
-                                    console.log("Gas Resistance: " + gas_res_);
-                                    break;
-                                }
-                                case "V=": {
-
-                                    data_vers_ = +value_str;
-                                    console.log("Data Version: " + data_vers_);
-                                    break;
-                                }
-                                case "C=": {
-
-                                    co2_ = +value_str;
-                                    console.log("CO2: " + co2_);
-                                    break;
-                                }
-                                case "R=": {
-                                    // the talk groups a node has booked, ";"-separated,
-                                    // e.g. 232;2321;2323; (trailing ";" dropped). Stored
-                                    // as a ","-joined string - kept identical to upstream.
-                                    const groups = value_str.split(";");
-                                    if (groups[groups.length - 1] === "") {
-                                        groups.pop();
-                                    }
-                                    groups_str = groups.join(",");
-                                    console.log("Groups: " + groups_str);
-                                    break;
-                                }
-                                case "F=": {
-
-                                    alt_press_ = +value_str;
-                                    console.log("Alt Press: " + alt_press_);
-                                    break;
-                                }
-                                
-                            }
-                        }
-
-                        if (bat_str === "0") bat_str = "N.A.";
-
-                        //console.log("Pos Msg Battery: " + bat_str);
-
-                    }
+                    // Telemetry /X= fields come from the same decoder as the position,
+                    // so repeated keys (last wins) and the /N, /R= shapes follow the
+                    // wire-format contract. Fork display values stay unchanged.
+                    const alt_nr_meter = parsedPos.alt ?? 0;   // already converted ft -> m
+                    const bat_str = parsedPos.bat !== undefined && parsedPos.bat !== 0
+                        ? String(parsedPos.bat)
+                        : "N.A.";
+                    const pressure_ = parsedPos.pressure ?? 0;
+                    const humidity_ = parsedPos.humidity ?? 0;
+                    const temperature_ = parsedPos.temperature ?? 999; // 0 would be a valid value!
+                    const qnh_ = parsedPos.qnh ?? 0;
+                    const temp_out_ = parsedPos.temp2 ?? 999;
+                    const gas_res_ = parsedPos.gasRes ?? 0;
+                    const co2_ = parsedPos.co2 ?? 0;
+                    const data_vers_ = parsedPos.dataVersion ?? 0;
+                    const alt_press_ = parsedPos.altPress ?? 0;
+                    const groups_str = (parsedPos.groups ?? []).join(",");
+                    // neighbour count from /N (2nd source; max wins vs. mheard NCNT)
+                    const ncnt_ = parsedPos.neighbourCount ?? 0;
                     
                     // check for valid lat lon value
                     if (lat_degree_final !== 0.0 && lon_degree_final !== 0.0) {
@@ -1818,16 +1591,6 @@ export function useMSG() {
     }
 
     
-
-    //process altitude and bat strings 
-    const convertAlt = (alt_str: string):number => {
-        //console.log("Altitude String: " + alt_str);
-        let alt_nr_meter = +alt_str * 0.3048;
-        alt_nr_meter = Math.round(alt_nr_meter);
-        //console.log("Pos Msg Alt Meter: " + alt_nr_meter);
-        return alt_nr_meter;
-    }
-
 
     // convert string to ascii (number) array for sending to node
     const convSTRtoARR = (str:string): number[] => {

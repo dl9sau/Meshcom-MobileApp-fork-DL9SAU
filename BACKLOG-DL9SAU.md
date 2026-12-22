@@ -1088,7 +1088,6 @@ PRs gehen gegen den **`dev`**-Branch, vorher auf den aktuellen Stand rebasen;
 
 ## Offene Punkte (Protokoll/DB, 2026-12-20)
 
-- **msgNr-Wrap / ACK-Revalidierung (Design-Problem):** `msg_id`/`msgNr` ist nur 10 Bit (0–1023, Firmware: `((node_id & 0x3FFFFF) << 10) | counter&0x3FF`). Bei Wrap kann dieselbe `msgNr` alte DB-Einträge treffen → Duplikat-Verwerfung oder falsches „acked“. Aktuell: ACK-Lookup `WHERE msgNr = ...` (ohne Zeit/Kontext), Dedup ebenfalls msgNr-basiert. Fix-Richtung (bewusster eigener Schritt, keine Protokolländerung): ACK nur auf **frische** eigene Nachricht anwenden (gleiche `msgNr` + plausibler Text/Kontext, z. B. nicht älter als ~1 h; HF-ACK ist praktisch sofort, großzügig wegen Retries/Teile). Alte Nachricht (z. B. >1 h) darf durch aktuelle ACK mit gleicher msgNr **nicht** revalidiert werden. Ebenso Dedup auf Zeitfenster begrenzen. `ackCall` (später) nur hochstufen, nie zurückstufen.
 - **Fremd-DMs (isForeignDm) — bewusste Fork-Entscheidung:** Upstream hat seit Commit `974b174` (2026-09-29, „drop DMs not addressed to the connected node …“) fremde, über ein Gateway gesehene Dritt-DMs hart verworfen. Wir behalten das Fork-Verhalten bei (Amateurfunk = offener Funkdienst): fremde DMs bleiben sichtbar/empfangbar; Default bei Neuinstallation ist **„nur die an mich / von mir“** (`dmShowAll` aus), der Nutzer kann „Show others' DMs (monitor)“ bewusst einschalten. Keine harte Verwerfung.
 
 ## Erledigt / einordnung (2026-12-21)
@@ -1112,3 +1111,16 @@ PRs gehen gegen den **`dev`**-Branch, vorher auf den aktuellen Stand rebasen;
   Felder, try/catch um `JSON.parse`, PageErrorBoundary pro Tab) übernommen.
   `SN2`/`AL`/`MH` bleiben bewusst ohne Defaults: `SN2` bedeutet "Key fehlt =
   Wert aus SN/SN1 behalten", und `MH` hat bereits eigene tolerante Pfade.
+
+## Erledigt / einordnung (2026-12-22)
+
+- **AprsParser-Extraktion (Position):** `src/utils/AprsParser.ts` (+ Upstream-Test)
+  aus `upstream/main` übernommen. `MessageHandler.ts` nutzt `parsePositionPayload()`
+  für Lat/Lon/Comment und die `/X=`-Telemetry-Felder (inkl. `/N`, `/R=`). Die
+  Fork-Logik drumherum bleibt unverändert: VIA/Route-Parsing, HF/Gateway-Inferenz,
+  Globe/Stats/NodeRuntime, DB-Persistenz. `npm run build` (tsc+vite) grün; der
+  AprsParser-Vitest läuft lokal wegen bestehendem jest-dom-Setup-Problem nicht,
+  CI baut nur.
+- **Nächste sinnvolle Upstream-Inkremente (klein, selektiv):** `BleTextFrame`-Fix
+  (Längen-/Wrap-Schutz, aber Fork splittet schon bei 150 B), danach `MheardMap`
+  (+ neue MH-Felder/DB-Schema) nur mit Vorsicht wegen Fork-Mheard/Stats/RelayCount.
