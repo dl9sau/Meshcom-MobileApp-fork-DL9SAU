@@ -215,7 +215,7 @@ export const MapOverlay: React.FunctionComponent<MapOverlayProps> = ({ callSign,
                                 <IonText>Dist: {dist > 0 ? dist.toFixed(2) + " km" : "n.a."}</IonText><br />
                                 <IonText>Latitude: {lat}</IonText><br />
                                 <IonText>Longitude: {lon}</IonText><br />
-                                <IonText>Altitude: {alt}m</IonText><br />
+                                {alt !== null && alt !== undefined ? <><IonText>Altitude: {alt}m</IonText><br /></> : <></>}
                                 {!lineMode && bat !== "N.A." ? <>
                                     <IonText>Battery: {bat}%</IonText><br />
                                 </> : <></>}
@@ -248,6 +248,9 @@ export const MapOverlay: React.FunctionComponent<MapOverlayProps> = ({ callSign,
                                     {/* Gateway (D1b): the weaker detector - more senders seen
                                         in front of this node than it advertises neighbours. */}
                                     {gatewayProbablyText !== null ? <><IonText>GW: {gatewayProbablyText}</IonText><br /></> : <></>}
+                                    {mheard && mheard.mh_hm !== undefined && mheard.mh_hm !== MH_NA ? <><IonText>Heard me: {mheard.mh_hm} dB</IonText><br /></> : <></>}
+                                    {mheard && mheard.mh_gw === 1 ? <><IonText>Gateway: yes</IonText><br /></> : <></>}
+                                    {mheard && mheard.mh_role ? <><IonText>Role: {mheard.mh_role}</IonText><br /></> : <></>}
                                     {/* The packet counters by type, together and directly above the
                                         two lines that judge their delivery - the same grouping as in the
                                         Heard list. They used to sit at the top, several lines away from

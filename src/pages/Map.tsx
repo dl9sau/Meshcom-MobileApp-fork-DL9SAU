@@ -67,7 +67,7 @@ const NodeMap = () => {
 
   const [ currentPoint, setCurrentPoint ] = useState({ latitude: 48.20579, longitude: 16.37160 });
 
-  const [ markerInfo, setMarkerInfo] = useState({ lat_: 48.20579, lon_: 16.37160, alt_:243, call_:"OE1KFR-4", bat_:"100", hw_:"RAK4631", press_:0, hum_:0, temp_:0, qnh_:0, timestamp_:0, comment_:"", temp_2_:0, co2_:0, gas_res_:0, alt_press_:0 });
+  const [ markerInfo, setMarkerInfo] = useState({ lat_: 48.20579, lon_: 16.37160, alt_:243 as number | null, call_:"OE1KFR-4", bat_:"100", hw_:"RAK4631", press_:0, hum_:0, temp_:0, qnh_:0, timestamp_:0, comment_:"", temp_2_:0, co2_:0, gas_res_:0, alt_press_:0 });
 
   const viewEntered = useRef<boolean>(false);
 
@@ -342,7 +342,7 @@ const NodeMap = () => {
 
 
   // show overlay of marker
-  const handleShowMarkerInfo = (e:any, i:any, call:string, lat:number, lon:number, alt:number, bat:string, hw:string, 
+  const handleShowMarkerInfo = (e:any, i:any, call:string, lat:number, lon:number, alt:number | null, bat:string, hw:string, 
     pressure:number, humidity:number, temperature:number, qnh:number, timestamp:number, comment:string, temp_2:number, co2:number, 
     gas_res:number, alt_press:number) => {
 

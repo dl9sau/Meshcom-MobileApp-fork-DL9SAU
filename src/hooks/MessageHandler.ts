@@ -802,7 +802,7 @@ export function useMSG() {
                     // Telemetry /X= fields come from the same decoder as the position,
                     // so repeated keys (last wins) and the /N, /R= shapes follow the
                     // wire-format contract. Fork display values stay unchanged.
-                    const alt_nr_meter = parsedPos.alt ?? 0;   // already converted ft -> m
+                    const alt_nr_meter = parsedPos.alt ?? null;   // already converted ft -> m
                     const bat_str = parsedPos.bat !== undefined && parsedPos.bat !== 0
                         ? String(parsedPos.bat)
                         : "N.A.";

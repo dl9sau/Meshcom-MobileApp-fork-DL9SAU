@@ -32,7 +32,7 @@ export interface PosType {
     callSign:string,
     lat:number,
     lon:number,
-    alt:number,
+    alt:number | null,
     bat:string,
     hw:string,
     pressure:number,
