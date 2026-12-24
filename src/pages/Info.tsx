@@ -59,9 +59,11 @@ const Info: React.FC = () => {
   // for updating we need access to BLE
   const {sendTxtCmdNode, updateDevID, updateBLEConnected} = useBLE();
 
-  // update info page with interval when page is active
-  const updateInterval = 5000; // ms
+  // first command 1 s after entering the tab, then one every 3.5 s
+  const firstUpdateDelay = 1000; // ms
+  const updateInterval = 3500; // ms
   const updateTimerRef = useRef<number>(0);
+  const firstUpdateRef = useRef<number>(0);
 
   // update commands to the phone so we get the jsons etc
   const cmds = ["--info", "--pos", "--wx", "--seset"];
@@ -129,12 +131,11 @@ const Info: React.FC = () => {
     if (!ble_connected) return;
     //console.log('Info Tab: Starting Update Timer');
 
-    // clear timer if it is running
-    if (updateTimerRef.current) {
-      window.clearInterval(updateTimerRef.current);
-    }
+    // clear timers if they are running
+    window.clearTimeout(firstUpdateRef.current);
+    window.clearInterval(updateTimerRef.current);
 
-    updateTimerRef.current = window.setInterval(() => {
+    const sendNextCmd = () => {
       console.log('Info Tab: updateTimer ');
       // only update if BLE is connected
       if (ble_connected) {
@@ -144,8 +145,13 @@ const Info: React.FC = () => {
         // update index
         cmd_index.current = (cmd_index.current + 1) % cmds.length;
       }
-      
-    }, updateInterval);
+    };
+
+    // first command after a short delay, then the commands one after the other
+    firstUpdateRef.current = window.setTimeout(() => {
+      sendNextCmd();
+      updateTimerRef.current = window.setInterval(sendNextCmd, updateInterval);
+    }, firstUpdateDelay);
     return () => {
       console.log('Info Tab: Clearing Update Timer in cleanup');
       clearUpdtTimer();
@@ -157,6 +163,7 @@ const Info: React.FC = () => {
   // clear the update timer
   const clearUpdtTimer = () => {
     //console.log('Info Tab: Clearing Update Timer');
+    window.clearTimeout(firstUpdateRef.current);
     window.clearInterval(updateTimerRef.current);
     cmd_index.current = 0;
   }
